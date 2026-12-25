@@ -1,0 +1,10 @@
+.build/
+build/
+.DS_Store
+*.xcodeproj
+
+# never commit secrets or local data
+.env
+*.key
+tasks.json
+*.wav
