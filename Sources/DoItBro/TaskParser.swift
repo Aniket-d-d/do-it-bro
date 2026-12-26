@@ -9,10 +9,15 @@ enum TaskParser {
         Extract the real tasks they want to get done today.
 
         Respond with ONLY JSON in exactly this shape:
-        {"tasks":[{"title":"...","note":"..."}]}
+        {"tasks":[{"title":"...","note":"...","subtasks":["..."]}]}
 
         Rules:
         - 1 to 8 tasks. Merge duplicates. NEVER invent tasks that were not said.
+        - If the user dictates ONE big or vague goal (e.g. "plan the demo",
+          "get fit", "finish the project"), return it as ONE task and break it
+          into at most 5 concrete, small, doable steps in "subtasks".
+        - If the user lists several separate tasks, return them as separate
+          tasks with no "subtasks".
         - title: one short imperative sentence in English (translate if needed; keep product/project/person names).
         - note: extra detail worth keeping, in the ORIGINAL spoken language; use "" if none.
         """
@@ -22,7 +27,7 @@ enum TaskParser {
                 ChatMessage(role: "system", content: system),
                 ChatMessage(role: "user", content: transcript)
             ],
-            temperature: 0.2,
+            temperature: 0.7,
             jsonMode: true
         )
 
@@ -34,17 +39,23 @@ enum TaskParser {
         return payload.tasks.prefix(8).compactMap { t in
             let title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return nil }
+            let subs = (t.subtasks ?? [])
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .prefix(5)
+                .map { Subtask(title: $0) }
             return TaskItem(
                 title: title,
                 note: (t.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                 status: .notStarted,
-                source: .voice
+                source: .voice,
+                subtasks: subs
             )
         }
     }
 
     private struct Payload: Decodable {
-        struct T: Decodable { let title: String; let note: String? }
+        struct T: Decodable { let title: String; let note: String?; let subtasks: [String]? }
         let tasks: [T]
     }
 

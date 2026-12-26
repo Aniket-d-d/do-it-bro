@@ -7,6 +7,8 @@ struct VoiceView: View {
     @EnvironmentObject private var store: TaskStore
 
     var onClose: () -> Void
+    /// Start listening immediately when the view appears (mic button / ggg hotkey).
+    var autoStart: Bool = true
 
     @StateObject private var recorder = AudioRecorder()
 
@@ -49,7 +51,12 @@ struct VoiceView: View {
             }
         }
         .padding(16)
-        .onAppear { pulsing = true }
+        .onAppear {
+            pulsing = true
+            if autoStart && phase == .idle {
+                toggleRecording() // skip the extra tap — start listening right away
+            }
+        }
         .onChange(of: recorder.elapsed) { _, seconds in
             if seconds >= 28 && recorder.isRecording {
                 finishRecording()

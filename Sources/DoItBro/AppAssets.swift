@@ -5,7 +5,7 @@ import AppKit
 /// bull emoji if the logo is missing.
 enum AppAssets {
     static var menuBarImage: NSImage? {
-        bullNSImage(size: NSSize(width: 18, height: 18))
+        bullNSImage(size: NSSize(width: 30, height: 30))
     }
 
     static func bullNSImage(size: NSSize) -> NSImage? {

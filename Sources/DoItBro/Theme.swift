@@ -10,19 +10,40 @@ extension Color {
     }
 }
 
-/// Fixed dark palette — the app always looks dark, independent of system theme.
+/// Fixed dark palette — shades of BLACK, ORANGE and BLUE only.
+/// Matches Rough/ui-mockup.html v0.4 (the locked design).
+/// The app always looks dark, independent of system theme.
 enum Palette {
-    static let bg      = Color(hex: 0x131417)
-    static let card    = Color(hex: 0x1D1F26)
-    static let stroke  = Color(hex: 0x2A2D36)
+    // black shades
+    static let deep    = Color(hex: 0x08090B)   // deepest black (bottom bar)
+    static let bg      = Color(hex: 0x101216)   // popover base
+    static let card    = Color(hex: 0x16181D)   // task cards / fields
+    static let stroke  = Color(hex: 0x1E2127)   // card borders
     static let chip    = Color(hex: 0x262933)
-    static let accent  = Color(hex: 0xF2A33C)   // bull amber
-    static let onAccent = Color(hex: 0x1A1206)
-    static let textDim = Color(hex: 0x8A8F9C)
-    static let faint   = Color(hex: 0x6B7180)
+    static let edge    = Color(hex: 0x2A2E36)   // generic borders
+    static let hover   = Color(hex: 0x3A3F49)   // checkbox outline / hover border
+
+    // orange shades (bull accent — action)
+    static let accent     = Color(hex: 0xF97316)  // orange-500
+    static let accentSoft = Color(hex: 0xFB923C)  // orange-400
+    static let accentPale = Color(hex: 0xFDBA74)  // orange-300
+    static let accentDeep = Color(hex: 0x4A2410)  // orange-900
+
+    // blue shades (calendar / selection — planning)
+    static let blue      = Color(hex: 0x3B82F6)   // blue-500
+    static let blueSoft  = Color(hex: 0x60A5FA)   // blue-400
+    static let blueDeep  = Color(hex: 0x14263F)   // blue-900
+
+    // text
+    static let text    = Color(hex: 0xE8EAEE)
+    static let textDim = Color(hex: 0x9AA1AD)
+    static let faint   = Color(hex: 0x5B6270)
     static let ghost   = Color(hex: 0x4A4E58)
-    static let green   = Color(hex: 0x34C77B)
-    static let blue    = Color(hex: 0x5B9DF8)
-    static let pending = Color(hex: 0xFFB020)
-    static let danger  = Color(hex: 0xE5484D)
+    static let onAccent = Color(hex: 0x08090B)
+
+    // legacy names kept so existing views keep compiling —
+    // remapped into the 3-color rule (no green / no red anymore)
+    static let green   = blueSoft
+    static let pending = accentSoft
+    static let danger  = accentSoft
 }

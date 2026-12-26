@@ -29,6 +29,13 @@ enum TaskSource: String, Codable {
     case typed
 }
 
+struct Subtask: Identifiable, Codable {
+    var id: UUID = UUID()
+    var title: String
+    var isDone: Bool = false
+    var completedAt: Date? = nil
+}
+
 struct TaskItem: Identifiable, Codable {
     var id: UUID = UUID()
     var title: String
@@ -37,6 +44,17 @@ struct TaskItem: Identifiable, Codable {
     var source: TaskSource = .typed
     var createdAt: Date = Date()
     var completedAt: Date? = nil
+    /// The day this task belongs to in the UI (week strip / month picker).
+    /// Optional so tasks.json from Phase 1 still decodes (falls back to createdAt).
+    var dueDate: Date? = nil
+    /// Breakdown of a big/vague task into small steps (max 5). Optional for
+    /// decoding older tasks.json files.
+    var subtasks: [Subtask] = []
+
+    /// Day the task shows up on: the scheduled day, or the day it was created.
+    var day: Date {
+        Calendar.current.startOfDay(for: dueDate ?? createdAt)
+    }
 
     /// "Pending" is not a stored status: a task counts as pending
     /// when it has been sitting unfinished for 2+ days.
@@ -44,6 +62,33 @@ struct TaskItem: Identifiable, Codable {
         guard status != .done else { return false }
         guard let cutoff = Calendar.current.date(byAdding: .day, value: -2, to: Date()) else { return false }
         return createdAt < cutoff
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, note, status, source, createdAt, completedAt, dueDate, subtasks
+    }
+
+    /// Tolerant decoder: older tasks.json files may lack newer fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        status = try c.decodeIfPresent(TaskStatus.self, forKey: .status) ?? .notStarted
+        source = try c.decodeIfPresent(TaskSource.self, forKey: .source) ?? .typed
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
+        dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
+        subtasks = try c.decodeIfPresent([Subtask].self, forKey: .subtasks) ?? []
+    }
+
+    init(title: String, note: String = "", status: TaskStatus = .notStarted,
+         source: TaskSource = .typed, subtasks: [Subtask] = []) {
+        self.title = title
+        self.note = note
+        self.status = status
+        self.source = source
+        self.subtasks = subtasks
     }
 }
 
