@@ -34,6 +34,30 @@ struct Subtask: Identifiable, Codable {
     var title: String
     var isDone: Bool = false
     var completedAt: Date? = nil
+    /// ✦ flag — this step can be done by the AI (a document task).
+    var executable: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, isDone, completedAt, executable
+    }
+
+    init(title: String, isDone: Bool = false, completedAt: Date? = nil, executable: Bool = false) {
+        self.title = title
+        self.isDone = isDone
+        self.completedAt = completedAt
+        self.executable = executable
+    }
+
+    /// Tolerant decoder: subtasks saved before the executable flag existed
+    /// (Day 2 tasks.json) must still decode.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
+        completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
+        executable = try c.decodeIfPresent(Bool.self, forKey: .executable) ?? false
+    }
 }
 
 struct TaskItem: Identifiable, Codable {
@@ -50,6 +74,12 @@ struct TaskItem: Identifiable, Codable {
     /// Breakdown of a big/vague task into small steps (max 5). Optional for
     /// decoding older tasks.json files.
     var subtasks: [Subtask] = []
+    /// ✦ execution flag — set at creation time by sarvam-105b. Only executable
+    /// tasks show the sparkle (run) button.
+    var executable: Bool = false
+    /// Which executor handles this task, e.g. "document_summary". Nil when
+    /// not executable (classified again later if the flag ever flips).
+    var execKind: String? = nil
 
     /// Day the task shows up on: the scheduled day, or the day it was created.
     var day: Date {
@@ -65,7 +95,8 @@ struct TaskItem: Identifiable, Codable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, note, status, source, createdAt, completedAt, dueDate, subtasks
+        case id, title, note, status, source, createdAt, completedAt, dueDate, subtasks,
+             executable, execKind
     }
 
     /// Tolerant decoder: older tasks.json files may lack newer fields.
@@ -80,15 +111,20 @@ struct TaskItem: Identifiable, Codable {
         completedAt = try c.decodeIfPresent(Date.self, forKey: .completedAt)
         dueDate = try c.decodeIfPresent(Date.self, forKey: .dueDate)
         subtasks = try c.decodeIfPresent([Subtask].self, forKey: .subtasks) ?? []
+        executable = try c.decodeIfPresent(Bool.self, forKey: .executable) ?? false
+        execKind = try c.decodeIfPresent(String.self, forKey: .execKind)
     }
 
     init(title: String, note: String = "", status: TaskStatus = .notStarted,
-         source: TaskSource = .typed, subtasks: [Subtask] = []) {
+         source: TaskSource = .typed, subtasks: [Subtask] = [],
+         executable: Bool = false, execKind: String? = nil) {
         self.title = title
         self.note = note
         self.status = status
         self.source = source
         self.subtasks = subtasks
+        self.executable = executable
+        self.execKind = execKind
     }
 }
 
@@ -100,7 +136,8 @@ struct SpeechLanguage: Identifiable, Hashable {
     var id: String { code }
     var displayName: String { "\(native) (\(name))" }
 
-    /// 10 intake languages. Hindi, English and Marathi are mandatory.
+    /// 11 intake languages: English + 10 Indian languages (incl. Odia).
+    /// Hindi, English and Marathi are mandatory.
     static let all: [SpeechLanguage] = [
         .init(code: "en-IN", name: "English",  native: "English"),
         .init(code: "hi-IN", name: "Hindi",    native: "हिन्दी"),
@@ -112,6 +149,7 @@ struct SpeechLanguage: Identifiable, Hashable {
         .init(code: "gu-IN", name: "Gujarati", native: "ગુજરાતી"),
         .init(code: "ml-IN", name: "Malayalam", native: "മലയാളം"),
         .init(code: "pa-IN", name: "Punjabi",  native: "ਪੰਜਾਬੀ"),
+        .init(code: "od-IN", name: "Odia",     native: "ଓଡ଼ିଆ"),
     ]
 
     static func by(code: String) -> SpeechLanguage {

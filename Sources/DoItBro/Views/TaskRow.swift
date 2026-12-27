@@ -11,6 +11,10 @@ struct TaskRow: View {
     var isExpanded: Bool = false
     var onToggleExpand: () -> Void = {}
     var onCelebrate: () -> Void = {}
+    /// ✦ pressed — opens the approval-first run flow (executable tasks only).
+    var onRun: () -> Void = {}
+    /// ✦ pressed on a SUBTASK — runs that step (executable steps only).
+    var onRunSubtask: (Subtask) -> Void = { _ in }
 
     @State private var hovering = false
     @State private var burstActive = false
@@ -144,7 +148,7 @@ struct TaskRow: View {
                 .font(.system(size: 8, weight: .heavy))
                 .tracking(0.6)
                 .textCase(.uppercase)
-                .foregroundStyle(Palette.pending)
+                .foregroundStyle(Palette.accentSoft)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: 5).fill(Palette.accentDeep))
@@ -169,8 +173,8 @@ struct TaskRow: View {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Palette.blueSoft)
             }
-            ForEach(task.subtasks) { sub in
-                subtaskRow(sub)
+            ForEach(Array(task.subtasks.enumerated()), id: \.element.id) { idx, sub in
+                subtaskRow(sub, index: idx)
             }
         }
         .padding(8)
@@ -178,8 +182,10 @@ struct TaskRow: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.stroke, lineWidth: 1))
     }
 
-    private func subtaskRow(_ sub: Subtask) -> some View {
-        HStack(spacing: 7) {
+    private func subtaskRow(_ sub: Subtask, index: Int) -> some View {
+        // a step's ✦ stays locked until every EARLIER step is finished
+        let locked = task.subtasks.prefix(index).contains { !$0.isDone }
+        return HStack(spacing: 7) {
             // mini checkbox
             Button {
                 let wasParentDone = task.status == .done
@@ -227,6 +233,27 @@ struct TaskRow: View {
             }
 
             Spacer(minLength: 0)
+
+            // ✦ run-this-step (executable steps only; locked until earlier steps done)
+            if sub.executable {
+                Button {
+                    onRunSubtask(sub)
+                } label: {
+                    Image(systemName: "sparkle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(locked ? Palette.ghost : Palette.accentSoft)
+                        .frame(width: 22, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 6)
+                            .fill(locked ? Palette.chip.opacity(0.5) : Palette.accentDeep))
+                        .overlay(RoundedRectangle(cornerRadius: 6)
+                            .stroke(locked ? Palette.chip.opacity(0.5) : Palette.accentDeep, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(locked)
+                .opacity(locked ? 0.6 : 1)
+                .help(locked ? "finish the earlier steps first"
+                             : "bro's got this step ✦")
+            }
 
             // per-subtask edit + delete
             HStack(spacing: 3) {
@@ -406,7 +433,7 @@ struct TaskRow: View {
                     .font(.system(size: 8, weight: .heavy))
                     .tracking(0.6)
                     .textCase(.uppercase)
-                    .foregroundStyle(Palette.pending)
+                    .foregroundStyle(Palette.accentSoft)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 5).fill(Palette.accentDeep))
@@ -442,10 +469,14 @@ struct TaskRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                runButton
+                if task.executable && task.status != .done {
+                    runButton
+                }
             }
         } else {
-            runButton
+            if task.executable && task.status != .done {
+                runButton
+            }
         }
     }
 
@@ -463,14 +494,21 @@ struct TaskRow: View {
         .help(help)
     }
 
-    // MARK: - ✦ "bro's got this" run button
+    // MARK: - ✦ "bro's got this" run button (executable tasks only)
+
+    /// When the task has AI-doable STEPS, the parent's sparkle just opens the
+    /// card — the actual sparkles live on those steps.
+    private var hasExecutableSteps: Bool {
+        !task.subtasks.isEmpty && task.subtasks.contains { $0.executable }
+    }
 
     private var runButton: some View {
         Button {
-            guard task.status != .done else { return }
-            store.setStatus(.done, for: task.id)
-            fireBurst()
-            onCelebrate()
+            if hasExecutableSteps {
+                onToggleExpand() // reveal the per-step sparkles
+            } else {
+                onRun() // no steps — run the whole task
+            }
         } label: {
             Image(systemName: "sparkle")
                 .font(.system(size: 13, weight: .semibold))
@@ -488,10 +526,10 @@ struct TaskRow: View {
                         radius: 10, y: 0)
         }
         .buttonStyle(.plain)
-        .disabled(task.status == .done)
-        .opacity(task.status == .done ? 0.35 : 1)
-        .help("bro's got this — AI will do it (Phase 3); completes the task for now")
-        .modifier(Twinkle(disabled: task.status == .done))
+        .help(hasExecutableSteps
+              ? "open to see which steps bro can do ✦"
+              : "bro's got this ✦ — shows what it'll do, then does it")
+        .modifier(Twinkle(disabled: false))
     }
 
     /// Idle twinkle so the button feels alive and invites a click.

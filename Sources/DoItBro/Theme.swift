@@ -40,10 +40,20 @@ enum Palette {
     static let faint   = Color(hex: 0x5B6270)
     static let ghost   = Color(hex: 0x4A4E58)
     static let onAccent = Color(hex: 0x08090B)
+}
 
-    // legacy names kept so existing views keep compiling —
-    // remapped into the 3-color rule (no green / no red anymore)
-    static let green   = blueSoft
-    static let pending = accentSoft
-    static let danger  = accentSoft
+/// The mockup-v0.4 "depth" look: deep black base + a soft orange glow at the
+/// bottom and a blue glow at the top-right. Shared by the main popover and
+/// full-screen overlays so the atmosphere stays identical everywhere.
+struct DepthBackground: View {
+    var body: some View {
+        ZStack {
+            Rectangle().fill(Palette.bg)
+            RadialGradient(colors: [Palette.accent.opacity(0.07), .clear],
+                           center: UnitPoint(x: 0.35, y: 1.02), startRadius: 10, endRadius: 320)
+            RadialGradient(colors: [Palette.blue.opacity(0.06), .clear],
+                           center: UnitPoint(x: 1.02, y: -0.04), startRadius: 10, endRadius: 300)
+        }
+        .ignoresSafeArea()
+    }
 }

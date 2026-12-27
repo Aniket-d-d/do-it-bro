@@ -2,8 +2,11 @@ import AppKit
 import Foundation
 
 /// Single source of truth for tasks. Persists to:
-///   ~/Documents/do-it-bro/tasks.json          (machine-readable state)
-///   ~/Documents/do-it-bro/YYYY-MM-DD.md       (human-readable daily notes)
+///   ~/Documents/do-it-bro/tasks.json            (machine-readable state)
+///   ~/Documents/do-it-bro/YYYY-MM-DD/notes.md   (human-readable daily notes)
+///   ~/Documents/do-it-bro/YYYY-MM-DD/<output>   (✦ agent outputs — summaries
+///                                                etc., saved under the day
+///                                                they were created)
 @MainActor
 final class TaskStore: ObservableObject {
     @Published private(set) var tasks: [TaskItem] = []
@@ -20,6 +23,7 @@ final class TaskStore: ObservableObject {
 
     init() {
         Self.ensureDir()
+        Self.migrateLegacyFlatFiles()
         if let data = try? Data(contentsOf: stateURL),
            let loaded = try? JSONDecoder().decode([TaskItem].self, from: data) {
             tasks = loaded
@@ -52,16 +56,23 @@ final class TaskStore: ObservableObject {
 
     func toggleDone(for id: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        let newStatus: TaskStatus = tasks[index].status == .done ? .notStarted : .done
-        tasks[index].status = newStatus
-        tasks[index].completedAt = (newStatus == .done) ? Date() : nil
-        persist()
+        setStatus(tasks[index].status == .done ? .notStarted : .done, for: id)
     }
 
     func setStatus(_ status: TaskStatus, for id: UUID) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].status = status
         tasks[index].completedAt = (status == .done) ? Date() : nil
+        if status == .done {
+            // checking the main task done ⇒ every subtask is done too
+            // (the mirror of: all subtasks done ⇒ main task auto-done)
+            for s in tasks[index].subtasks.indices {
+                tasks[index].subtasks[s].isDone = true
+                if tasks[index].subtasks[s].completedAt == nil {
+                    tasks[index].subtasks[s].completedAt = Date()
+                }
+            }
+        }
         persist()
     }
 
@@ -93,8 +104,20 @@ final class TaskStore: ObservableObject {
     func toggleSubtask(taskID: UUID, subtaskID: UUID) {
         guard let ti = tasks.firstIndex(where: { $0.id == taskID }) else { return }
         guard let si = tasks[ti].subtasks.firstIndex(where: { $0.id == subtaskID }) else { return }
-        tasks[ti].subtasks[si].isDone.toggle()
-        tasks[ti].subtasks[si].completedAt = tasks[ti].subtasks[si].isDone ? Date() : nil
+        setSubtask(ti: ti, si: si, done: !tasks[ti].subtasks[si].isDone)
+    }
+
+    /// Explicitly marks a step done/undone — used by the ✦ run flow
+    /// ("save & done" completes the STEP, and the parent syncs itself).
+    func setSubtaskDone(taskID: UUID, subtaskID: UUID, done: Bool) {
+        guard let ti = tasks.firstIndex(where: { $0.id == taskID }) else { return }
+        guard let si = tasks[ti].subtasks.firstIndex(where: { $0.id == subtaskID }) else { return }
+        setSubtask(ti: ti, si: si, done: done)
+    }
+
+    private func setSubtask(ti: Int, si: Int, done: Bool) {
+        tasks[ti].subtasks[si].isDone = done
+        tasks[ti].subtasks[si].completedAt = done ? Date() : nil
         syncParentStatus(index: ti)
         persist()
     }
@@ -117,6 +140,19 @@ final class TaskStore: ObservableObject {
 
     func remove(_ id: UUID) {
         tasks.removeAll { $0.id == id }
+        persist()
+    }
+
+    func task(with id: UUID) -> TaskItem? {
+        tasks.first { $0.id == id }
+    }
+
+    /// Flags a task as ✦-executable (typed tasks get classified silently
+    /// right after being added; voice tasks are flagged by the parser).
+    func setExecutable(_ flag: Bool, kind: String?, for id: UUID) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].executable = flag
+        tasks[i].execKind = flag ? kind : nil
         persist()
     }
 
@@ -206,8 +242,6 @@ final class TaskStore: ObservableObject {
     }
 
     private func writeMarkdownFiles() {
-        let fileFormatter = DateFormatter()
-        fileFormatter.dateFormat = "yyyy-MM-dd"
         let prettyFormatter = DateFormatter()
         prettyFormatter.dateFormat = "d MMM yyyy"
 
@@ -236,12 +270,61 @@ final class TaskStore: ObservableObject {
             let done = items.filter { $0.status == .done }.count
             md += "\n---\n_\(done)/\(items.count) done_\n"
 
-            let url = Self.dir.appendingPathComponent("\(fileFormatter.string(from: day)).md")
+            let url = Self.dayDir(day).appendingPathComponent("notes.md")
             try? md.write(to: url, atomically: true, encoding: .utf8)
         }
     }
 
     private static func ensureDir() {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    // MARK: - Date-directory layout
+
+    private static let dayFolderFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// The folder for a given day — created on demand:
+    ///   ~/Documents/do-it-bro/2025-06-11/
+    static func dayDir(_ day: Date) -> URL {
+        let url = dir.appendingPathComponent(dayFolderFormatter.string(from: day), isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    /// ✦ outputs land in TODAY's directory, so over time it's obvious
+    /// what was produced on which date.
+    @discardableResult
+    func saveOutput(_ text: String, baseName: String) -> URL {
+        let folder = Self.dayDir(Date())
+        var candidate = folder.appendingPathComponent("\(baseName)-summary.md")
+        var n = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            candidate = folder.appendingPathComponent("\(baseName)-summary-\(n).md")
+            n += 1
+        }
+        try? text.write(to: candidate, atomically: true, encoding: .utf8)
+        return candidate
+    }
+
+    /// One-time migration from the Phase 1/2 flat layout
+    /// (YYYY-MM-DD.md at the root) into date directories.
+    private static func migrateLegacyFlatFiles() {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(atPath: dir.path) else { return }
+        for f in files where f.hasSuffix(".md") {
+            let stem = String(f.dropLast(3))
+            guard let day = dayFolderFormatter.date(from: stem) else { continue } // only date-named files
+            let source = dir.appendingPathComponent(f)
+            let dest = dayDir(day).appendingPathComponent("notes.md")
+            if fm.fileExists(atPath: dest.path) {
+                try? fm.removeItem(at: source)
+            } else {
+                try? fm.moveItem(at: source, to: dest)
+            }
+        }
     }
 }

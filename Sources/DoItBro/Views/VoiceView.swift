@@ -3,6 +3,8 @@ import SwiftUI
 /// Push-to-talk flow:
 ///   idle → recording → transcribing (Saaras) → reviewing (edit transcript)
 ///   → parsing (sarvam-105b) → added (tasks land in the list).
+/// Restyled to the mockup v0.4 design language: card tiles, edge strokes,
+/// orange capsule CTA, friendly ✦ microcopy.
 struct VoiceView: View {
     @EnvironmentObject private var store: TaskStore
 
@@ -22,6 +24,7 @@ struct VoiceView: View {
     @State private var addedCount = 0
     @State private var errorText: String?
     @State private var pulsing = false
+    @State private var busyPulse = false
 
     @AppStorage("speechLanguageCode") private var languageCode = "en-IN"
 
@@ -45,7 +48,7 @@ struct VoiceView: View {
             if let errorText {
                 Text(errorText)
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.danger)
+                    .foregroundStyle(Palette.accentSoft)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 8)
             }
@@ -75,26 +78,31 @@ struct VoiceView: View {
     // MARK: - Header
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Speak your tasks")
-                    .font(.system(size: 15, weight: .bold))
-                languageMenu
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 8) {
+                (Text("talk to ").foregroundStyle(Palette.text)
+                 + Text("bro").foregroundStyle(Palette.accentSoft))
+                    .font(.system(size: 16, weight: .heavy))
+                languageChip
             }
             Spacer()
             Button {
                 if recorder.isRecording { _ = recorder.stop() }
                 onClose()
             } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(Palette.ghost)
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.textDim)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .help("close")
         }
     }
 
-    private var languageMenu: some View {
+    private var languageChip: some View {
         Menu {
             ForEach(SpeechLanguage.all) { lang in
                 Button {
@@ -108,13 +116,21 @@ struct VoiceView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "globe")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Palette.blueSoft)
                 Text(language.displayName)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10, weight: .semibold))
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8))
+                    .font(.system(size: 7, weight: .bold))
+                    .foregroundStyle(Palette.faint)
             }
-            .foregroundStyle(Palette.accent)
+            .foregroundStyle(Palette.textDim)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(Palette.card))
+            .overlay(Capsule().stroke(Palette.edge, lineWidth: 1))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -124,53 +140,69 @@ struct VoiceView: View {
     // MARK: - Mic stage
 
     private var micStage: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             Button(action: toggleRecording) {
                 ZStack {
+                    // pulsing rings while recording
                     if recorder.isRecording {
                         Circle()
-                            .stroke(Palette.danger.opacity(0.7), lineWidth: 3)
+                            .stroke(Palette.accent.opacity(0.45), lineWidth: 2)
                             .frame(width: 132, height: 132)
-                            .scaleEffect(pulsing ? 1.15 : 0.92)
-                            .opacity(pulsing ? 0.25 : 0.7)
-                            .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: pulsing)
+                            .scaleEffect(pulsing ? 1.22 : 0.95)
+                            .opacity(pulsing ? 0.12 : 0.55)
+                        Circle()
+                            .stroke(Palette.accent.opacity(0.25), lineWidth: 1)
+                            .frame(width: 132, height: 132)
+                            .scaleEffect(pulsing ? 1.38 : 0.9)
+                            .opacity(pulsing ? 0.05 : 0.35)
                     }
                     Circle()
-                        .fill(recorder.isRecording ? Palette.danger.opacity(0.18) : Palette.accent.opacity(0.15))
+                        .fill(recorder.isRecording
+                              ? Palette.accentDeep
+                              : Palette.blueDeep)
                         .frame(width: 132, height: 132)
+                        .overlay(Circle().stroke(
+                            recorder.isRecording ? Palette.accent.opacity(0.6) : Palette.edge,
+                            lineWidth: 1.5))
                     Image(systemName: recorder.isRecording ? "stop.fill" : "mic.fill")
-                        .font(.system(size: 42))
-                        .foregroundStyle(recorder.isRecording ? Palette.danger : Palette.accent)
+                        .font(.system(size: 40))
+                        .foregroundStyle(recorder.isRecording ? Palette.accentSoft : Palette.blueSoft)
                 }
                 .frame(width: 140, height: 140)
             }
             .buttonStyle(.plain)
 
-            Text(recorder.isRecording
-                 ? String(format: "Listening… %.0fs / 30s", recorder.elapsed)
-                 : "Tap and speak your tasks")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
-
-            Text(recorder.isRecording
-                 ? "Tap again when done — keep it under 30 seconds"
-                 : "in \(language.displayName) · then review before adding")
-                .font(.system(size: 11))
-                .foregroundStyle(Palette.textDim)
+            VStack(spacing: 5) {
+                Text(recorder.isRecording
+                     ? String(format: "listening… %.0fs / 30s", recorder.elapsed)
+                     : "dump it out loud, bro ✦")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                Text(recorder.isRecording
+                     ? "tap again when done — keep it under 30 seconds"
+                     : "tap the mic · speaking \(language.displayName) · review before anything is added")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textDim)
+            }
         }
     }
 
     // MARK: - Busy stage
 
     private var busyStage: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.large)
-                .tint(Palette.accent)
-            Text(phase == .transcribing ? "Got it — writing it down…" : "Turning that into tasks…")
-                .font(.system(size: 12))
+        VStack(spacing: 14) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 34))
+                .foregroundStyle(Palette.accent)
+                .scaleEffect(busyPulse ? 1.15 : 0.9)
+                .opacity(busyPulse ? 1 : 0.55)
+                .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true),
+                           value: busyPulse)
+            Text(phase == .transcribing ? "got it — writing it down… ✦" : "turning that into tasks… ✦")
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Palette.textDim)
         }
+        .onAppear { busyPulse = true }
     }
 
     // MARK: - Review stage
@@ -178,33 +210,60 @@ struct VoiceView: View {
     private var reviewStage: some View {
         VStack(spacing: 12) {
             if let detectedLanguage {
-                Text("heard in \(detectedLanguage)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Palette.faint)
+                HStack(spacing: 4) {
+                    Image(systemName: "ear")
+                        .font(.system(size: 8))
+                    Text("heard in \(detectedLanguage)")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Palette.blueSoft)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Palette.card))
+                .overlay(Capsule().stroke(Palette.edge, lineWidth: 1))
             }
+            Text("did bro hear you right?")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Palette.textDim)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             TextEditor(text: $transcript)
                 .scrollContentBackground(.hidden)
                 .font(.system(size: 13))
-                .foregroundStyle(.white)
+                .foregroundStyle(Palette.text)
                 .frame(minHeight: 110, maxHeight: 170)
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Palette.card))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.stroke))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.edge))
+
             HStack {
-                Button("Re-record") {
+                Button {
                     transcript = ""
                     errorText = nil
                     phase = .idle
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("re-record")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(Palette.textDim)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Palette.card))
+                    .overlay(Capsule().stroke(Palette.edge, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Palette.textDim)
+
                 Spacer()
+
                 Button(action: parseAndAdd) {
                     HStack(spacing: 5) {
                         Image(systemName: "plus.circle.fill")
-                        Text("Add tasks")
+                        Text("add tasks, bro")
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Palette.onAccent)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -220,10 +279,10 @@ struct VoiceView: View {
     private var successStage: some View {
         VStack(spacing: 12) {
             Mascot(size: 72)
-            Text("Added \(addedCount) task\(addedCount == 1 ? "" : "s"), bro!")
-                .font(.system(size: 16, weight: .semibold))
-            Text("Now go do the first one 🫡")
-                .font(.system(size: 12))
+            Text("added \(addedCount) task\(addedCount == 1 ? "" : "s"), bro ✦")
+                .font(.system(size: 16, weight: .bold))
+            Text("now go do the first one ✦")
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.textDim)
         }
     }

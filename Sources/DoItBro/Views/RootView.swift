@@ -4,7 +4,7 @@ import AppKit
 struct RootView: View {
     @EnvironmentObject private var store: TaskStore
 
-    private enum Overlay { case none, voice, settings, stats }
+    private enum Overlay { case none, voice, settings, stats, capabilities }
     @State private var overlay: Overlay = .none
 
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
@@ -17,6 +17,13 @@ struct RootView: View {
 
     // only one task card expanded at a time
     @State private var expandedTaskID: UUID?
+
+    // ✦ run flow (approval-first execution overlay)
+    private struct RunTarget: Equatable {
+        let taskID: UUID
+        let subtaskID: UUID?   // nil = run the whole task
+    }
+    @State private var runTarget: RunTarget?
 
     // in-window "ggg" hotkey → start speaking
     @State private var gTaps: [Date] = []
@@ -32,12 +39,26 @@ struct RootView: View {
             case .voice: VoiceView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             case .settings: SettingsView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             case .stats: StatsView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
+            case .capabilities: CapabilitiesView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             }
         }
         .fontDesign(.rounded)
         .frame(width: 400, height: 620)
         .background(depthBackground)
         .overlay(depthBorder)
+        .overlay {
+            if let target = runTarget,
+               let runTask = store.task(with: target.taskID) {
+                RunView(task: runTask,
+                        subtask: target.subtaskID.flatMap { id in
+                            runTask.subtasks.first { $0.id == id }
+                        },
+                        onClose: { withAnimation(.easeInOut(duration: 0.18)) { runTarget = nil } },
+                        onCelebrate: bullBob)
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+        }
         .onAppear {
             store.intakeDay = selectedDate
             monthCursor = selectedDate
@@ -63,13 +84,7 @@ struct RootView: View {
     // MARK: - Depth: ambient glows + tinted gradient border (mockup v0.4)
 
     private var depthBackground: some View {
-        ZStack {
-            Rectangle().fill(Palette.bg)
-            RadialGradient(colors: [Palette.accent.opacity(0.07), .clear],
-                           center: UnitPoint(x: 0.35, y: 1.02), startRadius: 10, endRadius: 320)
-            RadialGradient(colors: [Palette.blue.opacity(0.06), .clear],
-                           center: UnitPoint(x: 1.02, y: -0.04), startRadius: 10, endRadius: 300)
-        }
+        DepthBackground()
     }
 
     private var depthBorder: some View {
@@ -135,6 +150,18 @@ struct RootView: View {
             }
             .buttonStyle(.plain)
             .help("settings")
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { overlay = .capabilities }
+            } label: {
+                Image(systemName: "questionmark.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.textDim)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help("what bro can do")
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)
@@ -349,7 +376,18 @@ struct RootView: View {
                                 onToggleExpand: {
                                     expandedTaskID = (expandedTaskID == task.id) ? nil : task.id
                                 },
-                                onCelebrate: bullBob)
+                                onCelebrate: bullBob,
+                                onRun: {
+                                    expandedTaskID = nil
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        runTarget = RunTarget(taskID: task.id, subtaskID: nil)
+                                    }
+                                },
+                                onRunSubtask: { sub in
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        runTarget = RunTarget(taskID: task.id, subtaskID: sub.id)
+                                    }
+                                })
                     }
                     if openCount == 0 { cheer }
                 }
@@ -432,6 +470,15 @@ struct RootView: View {
         guard !title.isEmpty else { return }
         store.add(title: title, source: .typed)
         newTask = ""
+        // Typed tasks bypass the extraction prompt — classify silently right
+        // after adding so the ✦ sparkle appears on executable ones. Never
+        // blocks the UI; on failure the task simply stays non-executable.
+        guard let added = store.tasks.last, added.source == .typed, added.title == title else { return }
+        let id = added.id
+        Task {
+            let (exe, kind) = await TaskParser.classifyTyped(title: title)
+            store.setExecutable(exe, kind: kind, for: id)
+        }
     }
 
     // MARK: - "ggg" hotkey (in-app window only, no third-party code)
