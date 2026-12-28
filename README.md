@@ -121,7 +121,7 @@ Square, transparent background, ≥512×512 PNG. It becomes the in-app mascot an
 - [x] Phase 2 — UI redesign (mockup v0.4), editable/expandable cards, AI subtask breakdown, stats & streaks
 - [x] Phase 3 (core) — ✦ agent: document summarization & comparison (Sarvam Vision), approval-first run flow, Prism-based task classification, multi-file runs, subtask-level execution with sequence locking
 - [x] Phase 3 (rest) — ✦ git executor (bro-bot branch, conventional commits, click-gated push) · ✦ email executor (drafts, .eml replies, mailto/Gmail handover) · typed-task auto-breakdown (adaptive 1–5 steps) · guided tour · bell · day folders
-- [ ] Phase 4 — DOCX/XLSX parsing tier, out-of-reach handling, demo video, leaderboard polish, (post-hackathon: GitHub OAuth draft-to-Gmail)
+- [ ] Phase 4 — out-of-reach handling, demo video, leaderboard polish, (post-hackathon: GitHub OAuth draft-to-Gmail)
 
 ## Privacy
 
