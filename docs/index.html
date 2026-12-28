@@ -187,8 +187,35 @@
     margin-top: 44px; background: var(--card); border: 1px solid var(--edge);
     border-radius: 18px; padding: 30px;
   }
-  .install-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 24px; }
-  @media (max-width: 720px) { .install-steps { grid-template-columns: 1fr; } }
+  .install-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-top: 24px; }
+  @media (max-width: 860px) { .install-steps { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 520px) { .install-steps { grid-template-columns: 1fr; } }
+  .cmdline {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--deep); border: 1px solid var(--edge); border-radius: 10px;
+    padding: 10px 12px; margin-top: 12px;
+  }
+  .cmdline code {
+    flex: 1; font-family: 'SF Mono', ui-monospace, Menlo, monospace;
+    font-size: 11.5px; color: var(--accentPale); line-height: 1.5;
+    word-break: break-all; text-align: left;
+  }
+  .copybtn {
+    flex-shrink: 0; font-family: inherit; cursor: pointer;
+    font-size: 11px; font-weight: 800; color: var(--blueSoft);
+    background: var(--chip); border: 1px solid var(--edge); border-radius: 7px;
+    padding: 6px 10px; transition: border-color .15s, color .15s;
+  }
+  .copybtn:hover { border-color: var(--blue); }
+  .pathb {
+    margin-top: 18px; padding: 16px 18px; border-radius: 12px;
+    background: var(--card); border: 1px solid var(--stroke);
+    font-size: 13px; color: var(--textDim); font-weight: 600; line-height: 1.6;
+  }
+  .pathb .label {
+    display: block; font-size: 10px; font-weight: 900; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--blueSoft); margin-bottom: 6px;
+  }
   .istep .num {
     display: inline-flex; align-items: center; justify-content: center;
     width: 26px; height: 26px; border-radius: 50%;
@@ -387,20 +414,38 @@
         <div class="istep">
           <div class="num">2</div>
           <h4>Drag to Applications</h4>
-          <p>Move <code>do-it-bro.app</code> into your <code>Applications</code> folder, then open it — a bull appears in your menu bar.</p>
+          <p>Move <code>do-it-bro.app</code> into your <code>Applications</code> folder.</p>
         </div>
         <div class="istep">
           <div class="num">3</div>
-          <h4>Add your key & talk</h4>
-          <p>Click the bull → ⚙️ → paste your Sarvam API key (free credits at <b>indus.sarvam.ai</b>). Then dump your brain.</p>
+          <h4>Unlock it — one time</h4>
+          <p>The first open may say “damaged”. It isn't — bro just isn't Apple-notarized. Paste this into Terminal:</p>
+          <div class="cmdline">
+            <code id="cmd-xattr">xattr -rd com.apple.quarantine /Applications/do-it-bro.app</code>
+            <button class="copybtn" onclick="copyCmd(this,'cmd-xattr')">copy</button>
+          </div>
+        </div>
+        <div class="istep">
+          <div class="num">4</div>
+          <h4>Open & talk</h4>
+          <p>Double-click bro — a bull appears in your menu bar. Click it → ⚙️ → paste your Sarvam API key (<b>indus.sarvam.ai</b>, free credits). Done.</p>
         </div>
       </div>
       <div class="callout">
-        <span class="label">First open — macOS Gatekeeper</span>
-        Because bro is an indie app (no Apple notarization yet), macOS shows a warning the first time.
-        Click <strong>Open</strong> anyway → go to <strong>System Settings → Privacy & Security</strong> → scroll to Security →
-        <strong>Open Anyway</strong> → enter your password. That's a one-time step — after this, bro opens like any
-        normal app, forever.
+        <span class="label">Why does macOS say “damaged”?</span>
+        Gatekeeper is Apple's gate for downloaded apps. Bro is a free indie app without Apple's paid notarization, so
+        macOS refuses the first open with a scary-but-wrong “damaged” message. The one Terminal command above simply
+        removes the “downloaded” flag — after that, bro opens like any normal app, <strong>forever</strong>. Nothing
+        else is changed, no password needed.
+      </div>
+      <div class="pathb">
+        <span class="label">Comfortable with Terminal? Skip all of it — one command</span>
+        Files downloaded with <code>curl</code> never get the quarantine flag, so this installs bro with
+        <strong>zero warnings</strong> — download, unzip into Applications, launch:
+        <div class="cmdline">
+          <code id="cmd-curl">curl -L -o /tmp/do-it-bro.zip https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip && ditto -x -k /tmp/do-it-bro.zip /Applications && rm /tmp/do-it-bro.zip && open /Applications/do-it-bro.app</code>
+          <button class="copybtn" onclick="copyCmd(this,'cmd-curl')">copy</button>
+        </div>
       </div>
     </div>
   </section>
@@ -454,6 +499,16 @@
     <p style="margin-top:16px;">© 2026 do-it-bro · no account, no cloud, no nonsense</p>
   </div>
 </footer>
+
+<script>
+function copyCmd(btn, id) {
+  navigator.clipboard.writeText(document.getElementById(id).innerText).then(() => {
+    const old = btn.textContent;
+    btn.textContent = 'copied ✓';
+    setTimeout(() => { btn.textContent = old; }, 1600);
+  });
+}
+</script>
 
 </body>
 </html>
