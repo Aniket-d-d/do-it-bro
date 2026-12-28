@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>do-it-bro — you talk. bro does it.</title>
+<meta name="description" content="A Mac menu-bar agent for procrastinators. Dump your brain by voice or text, and bro breaks big goals into steps — then does the doable ones: reads your documents, commits & pushes your code, drafts your emails. Nothing happens without your OK.">
+<meta property="og:title" content="do-it-bro — you talk. bro does it.">
+<meta property="og:description" content="A Mac menu-bar agent that breaks your brain-dumps into tasks and does the doable ones — documents, git, email. Approval-first, in 11 languages.">
+<meta property="og:image" content="https://aniket-d-d.github.io/do-it-bro/bull.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="bull.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:ital,wght@0,400;0,600;0,700;0,800;0,900;1,400&display=swap" rel="stylesheet">
+<style>
+  /* ── the app's exact palette (Theme.swift) ─────────────────────────── */
+  :root {
+    --deep:      #08090B;
+    --bg:        #101216;
+    --card:      #16181D;
+    --stroke:    #1E2127;
+    --chip:      #262933;
+    --edge:      #2A2E36;
+    --hover:     #3A3F49;
+    --accent:    #F97316;
+    --accentSoft:#FB923C;
+    --accentPale:#FDBA74;
+    --accentDeep:#4A2410;
+    --blue:      #3B82F6;
+    --blueSoft:  #60A5FA;
+    --blueDeep:  #14263F;
+    --text:      #E8EAEE;
+    --textDim:   #9AA1AD;
+    --faint:     #5B6270;
+    --onAccent:  #08090B;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--deep);
+    color: var(--text);
+    font-family: 'Nunito', -apple-system, 'SF Pro Rounded', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* depth glows — orange bottom-left, blue top-right (DepthBackground) */
+  .glow {
+    position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background:
+      radial-gradient(ellipse 900px 600px at 15% 105%, rgba(249,115,22,0.09), transparent 60%),
+      radial-gradient(ellipse 800px 550px at 95% -5%, rgba(59,130,246,0.08), transparent 60%);
+  }
+
+  .wrap { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 0 24px; }
+
+  a { color: inherit; text-decoration: none; }
+
+  /* ── nav ───────────────────────────────────────────────────────────── */
+  nav {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(8,9,11,0.82);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--stroke);
+  }
+  .nav-inner { max-width: 960px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 10px; }
+  .nav-inner img { width: 30px; height: 30px; }
+  .wordmark { font-size: 17px; font-weight: 900; letter-spacing: -0.2px; }
+  .wordmark .bro { color: var(--accentSoft); }
+  nav .spacer { flex: 1; }
+  .nav-github {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 13px; font-weight: 700; color: var(--textDim);
+    padding: 8px 14px; border: 1px solid var(--edge); border-radius: 10px;
+    transition: border-color .18s, color .18s;
+  }
+  .nav-github:hover { border-color: var(--hover); color: var(--text); }
+
+  /* ── buttons ───────────────────────────────────────────────────────── */
+  .btn-accent {
+    display: inline-flex; align-items: center; gap: 9px;
+    background: var(--accent); color: var(--onAccent);
+    font-weight: 900; font-size: 16px;
+    padding: 14px 26px; border-radius: 999px;
+    box-shadow: 0 0 24px rgba(249,115,22,0.35);
+    transition: transform .15s, box-shadow .15s, background .15s;
+  }
+  .btn-accent:hover { transform: translateY(-2px); background: var(--accentSoft); box-shadow: 0 0 34px rgba(249,115,22,0.5); }
+  .btn-ghost {
+    display: inline-flex; align-items: center; gap: 8px;
+    color: var(--textDim); font-weight: 700; font-size: 14px;
+    padding: 14px 22px; border-radius: 999px;
+    border: 1px solid var(--edge);
+    transition: border-color .18s, color .18s;
+  }
+  .btn-ghost:hover { border-color: var(--hover); color: var(--text); }
+
+  /* ── hero ──────────────────────────────────────────────────────────── */
+  .hero { text-align: center; padding: 96px 0 72px; }
+  .hero img { width: 110px; height: 110px; filter: drop-shadow(0 8px 30px rgba(0,0,0,0.6)); }
+  .hero h1 { font-size: 46px; font-weight: 900; letter-spacing: -1px; margin-top: 18px; }
+  .hero h1 .bro { color: var(--accentSoft); }
+  .tagline {
+    margin-top: 8px; font-size: 14px; font-weight: 700;
+    letter-spacing: 2.5px; text-transform: uppercase; color: var(--faint);
+  }
+  .hero .pitch {
+    margin: 26px auto 0; max-width: 640px;
+    font-size: 18px; line-height: 1.65; color: var(--textDim); font-weight: 600;
+  }
+  .hero .pitch strong { color: var(--text); font-weight: 800; }
+  .hero-cta { margin-top: 36px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .hero-meta { margin-top: 18px; font-size: 12.5px; font-weight: 700; color: var(--faint); letter-spacing: 0.4px; }
+
+  .twinkle { display: inline-block; animation: twinkle 1.6s ease-in-out infinite; color: var(--accentSoft); }
+  @keyframes twinkle { 0%,100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.12); } }
+
+  /* ── sections ──────────────────────────────────────────────────────── */
+  section { padding: 64px 0; }
+  .kicker {
+    font-size: 11px; font-weight: 900; letter-spacing: 2.5px; text-transform: uppercase;
+    color: var(--faint); text-align: center;
+  }
+  h2 { text-align: center; font-size: 30px; font-weight: 900; letter-spacing: -0.5px; margin-top: 10px; }
+  h2 .accent { color: var(--accentSoft); }
+  .sub { text-align: center; color: var(--textDim); font-size: 15px; font-weight: 600; margin: 14px auto 0; max-width: 560px; line-height: 1.6; }
+
+  /* capabilities grid — same 8 cards as the in-app CapabilitiesView */
+  .caps { margin-top: 44px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 820px) { .caps { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 480px) { .caps { grid-template-columns: 1fr; } }
+  .cap {
+    background: var(--card); border: 1px solid var(--stroke); border-radius: 14px;
+    padding: 18px 16px; transition: border-color .18s, transform .18s, background .18s;
+  }
+  .cap:hover { border-color: var(--edge); transform: translateY(-3px); background: #191b21; }
+  .cap .ico {
+    width: 34px; height: 34px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--chip); border: 1px solid var(--edge); font-size: 16px; margin-bottom: 12px;
+  }
+  .cap h3 { font-size: 14.5px; font-weight: 800; line-height: 1.35; }
+  .cap p { margin-top: 7px; font-size: 12.5px; line-height: 1.55; color: var(--textDim); font-weight: 600; }
+  .cap .ex { margin-top: 10px; font-size: 11.5px; font-weight: 700; color: var(--blueSoft); }
+  .cap.o .ico { color: var(--accentSoft); }
+  .cap.b .ico { color: var(--blueSoft); }
+
+  /* how it works strip */
+  .flow { margin-top: 44px; display: flex; gap: 0; justify-content: center; flex-wrap: wrap; }
+  .step {
+    text-align: center; flex: 1; min-width: 150px; padding: 10px 14px; position: relative;
+  }
+  .step .n {
+    width: 38px; height: 38px; margin: 0 auto 10px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 900; font-size: 15px;
+    background: var(--blueDeep); color: var(--blueSoft); border: 1px solid var(--blue);
+  }
+  .step:last-child .n { background: var(--accentDeep); color: var(--accentSoft); border-color: var(--accent); }
+  .step h4 { font-size: 13.5px; font-weight: 800; }
+  .step p { font-size: 11.5px; color: var(--faint); font-weight: 600; margin-top: 4px; line-height: 1.5; }
+
+  /* screenshots */
+  .shots { margin-top: 44px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 720px) { .shots { grid-template-columns: 1fr; } }
+  .shot {
+    border-radius: 16px; overflow: hidden;
+    border: 1px solid var(--edge);
+    background: linear-gradient(160deg, var(--card), var(--deep));
+    box-shadow: 0 12px 40px rgba(0,0,0,0.45);
+    transition: transform .2s, box-shadow .2s;
+  }
+  .shot:hover { transform: translateY(-4px); box-shadow: 0 18px 50px rgba(0,0,0,0.55); }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot figcaption {
+    padding: 10px 12px; font-size: 11px; font-weight: 800;
+    color: var(--faint); text-align: center;
+    border-top: 1px solid var(--stroke); letter-spacing: 0.4px;
+  }
+
+  /* install */
+  .install-card {
+    margin-top: 44px; background: var(--card); border: 1px solid var(--edge);
+    border-radius: 18px; padding: 30px;
+  }
+  .install-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 24px; }
+  @media (max-width: 720px) { .install-steps { grid-template-columns: 1fr; } }
+  .istep .num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--chip); border: 1px solid var(--edge);
+    font-weight: 900; font-size: 12px; color: var(--blueSoft); margin-bottom: 10px;
+  }
+  .istep h4 { font-size: 14.5px; font-weight: 800; }
+  .istep p { font-size: 12.5px; color: var(--textDim); font-weight: 600; margin-top: 6px; line-height: 1.6; }
+  .istep code, .callout code {
+    font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 11.5px;
+    background: var(--deep); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 2px 7px; color: var(--accentPale);
+  }
+  .callout {
+    margin-top: 22px; padding: 16px 18px; border-radius: 12px;
+    background: var(--blueDeep); border: 1px solid rgba(59,130,246,0.35);
+    font-size: 13px; line-height: 1.65; color: var(--textDim); font-weight: 600;
+  }
+  .callout strong { color: var(--text); font-weight: 800; }
+  .callout .label {
+    display: block; font-size: 10px; font-weight: 900; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--blueSoft); margin-bottom: 6px;
+  }
+
+  /* privacy */
+  .privacy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 44px; }
+  @media (max-width: 720px) { .privacy { grid-template-columns: 1fr; } }
+  .pcard { background: var(--card); border: 1px solid var(--stroke); border-radius: 14px; padding: 20px; }
+  .pcard h4 { font-size: 13.5px; font-weight: 800; color: var(--blueSoft); display: flex; gap: 8px; align-items: center; }
+  .pcard p { font-size: 12.5px; color: var(--textDim); font-weight: 600; margin-top: 8px; line-height: 1.6; }
+
+  /* sarvam strip */
+  .sarvam {
+    margin-top: 44px; text-align: center;
+    border: 1px solid var(--stroke); border-radius: 16px;
+    background: var(--card); padding: 26px 24px;
+  }
+  .sarvam .row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .schip {
+    font-size: 12px; font-weight: 800; padding: 7px 14px; border-radius: 999px;
+    background: var(--chip); border: 1px solid var(--edge); color: var(--textDim);
+  }
+  .schip b { color: var(--accentSoft); font-weight: 900; }
+
+  /* footer */
+  footer { border-top: 1px solid var(--stroke); margin-top: 40px; padding: 36px 0 44px; text-align: center; }
+  footer img { width: 40px; height: 40px; opacity: .9; }
+  footer .fm { margin-top: 12px; font-size: 13px; font-weight: 800; }
+  footer .fm .bro { color: var(--accentSoft); }
+  footer p { margin-top: 8px; font-size: 12px; color: var(--faint); font-weight: 600; line-height: 1.7; }
+  footer a { color: var(--blueSoft); font-weight: 700; }
+  footer a:hover { text-decoration: underline; }
+  .credit { margin-top: 14px; font-size: 12px; color: var(--textDim); font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+
+<nav>
+  <div class="nav-inner">
+    <img src="bull.png" alt="do-it-bro">
+    <span class="wordmark">do-it-<span class="bro">bro</span></span>
+    <span class="spacer"></span>
+    <a class="nav-github" href="https://github.com/Aniket-d-d/do-it-bro" target="_blank" rel="noopener">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+      GitHub
+    </a>
+    <a class="btn-accent" style="font-size:13px; padding:9px 18px; box-shadow:none;" href="https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip">Download</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <!-- HERO -->
+  <header class="hero">
+    <img src="bull.png" alt="do-it-bro bull logo">
+    <h1>do-it-<span class="bro">bro</span></h1>
+    <div class="tagline">you talk. bro does it.</div>
+    <p class="pitch">
+      A <strong>Mac menu-bar agent for procrastinators</strong>. Dump your brain by voice or
+      text — bro turns it into tasks, breaks big vague goals into small steps, and then
+      <strong>does the doable ones for you</strong>: reads your documents, commits & pushes
+      your code, drafts your emails. <strong>Nothing happens without your OK.</strong>
+    </p>
+    <div class="hero-cta">
+      <a class="btn-accent" href="https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip">
+        <span class="twinkle">✦</span> Download for Mac
+      </a>
+      <a class="btn-ghost" href="https://github.com/Aniket-d-d/do-it-bro#readme">Read the README</a>
+    </div>
+    <div class="hero-meta">macOS 14+ &nbsp;·&nbsp; Apple Silicon &nbsp;·&nbsp; free &nbsp;·&nbsp; zero third-party dependencies</div>
+  </header>
+
+  <!-- CAPABILITIES -->
+  <section id="capabilities">
+    <div class="kicker">what bro can do</div>
+    <h2>Eight things, <span class="accent">one bull</span> <span class="twinkle">✦</span></h2>
+    <p class="sub">The same capability list that lives inside the app — behind the <b>?</b> button.</p>
+
+    <div class="caps">
+      <div class="cap o">
+        <div class="ico">📄</div>
+        <h3>Summarize any document</h3>
+        <p>PDFs — even scanned or handwritten — TXT, MD, CSV, RTF, EML, in any Indic language.</p>
+        <div class="ex">"summarize this invoice" → key points + amounts + due dates</div>
+      </div>
+      <div class="cap b">
+        <div class="ico">⚖️</div>
+        <h3>Compare multiple files</h3>
+        <p>Pick 2+ documents and get one combined verdict, not separate summaries.</p>
+        <div class="ex">"compare my two resumes — which fits DevOps better?"</div>
+      </div>
+      <div class="cap o">
+        <div class="ico">✉️</div>
+        <h3>Draft your emails</h3>
+        <p>Subject + body in your tone, replies too. You edit every word — bro never sends.</p>
+        <div class="ex">"write an email asking for an extension" → a ready draft</div>
+      </div>
+      <div class="cap b">
+        <div class="ico">🌿</div>
+        <h3>Commit & push your code</h3>
+        <p>Bro reads the diff, writes a Conventional Commit — always on a bro-bot branch, never main.</p>
+        <div class="ex">"commit and push my changes" → review → commit → push</div>
+      </div>
+      <div class="cap b">
+        <div class="ico">🪜</div>
+        <h3>Break big goals into steps</h3>
+        <p>One messy sentence becomes a concrete checklist — as many steps as it truly needs, max 5.</p>
+        <div class="ex">"plan the hackathon demo" → step-by-step checklist</div>
+      </div>
+      <div class="cap o">
+        <div class="ico">✨</div>
+        <h3>Do the steps for you</h3>
+        <p>Steps run in order, one ✦ at a time — results saved into folders you own.</p>
+        <div class="ex">tick, tick, ✦ → a saved summary without opening a file</div>
+      </div>
+      <div class="cap o">
+        <div class="ico">🎙️</div>
+        <h3>Voice in 10 Indian languages</h3>
+        <p>Speak, type, or press g g g. English + Hindi, Marathi, Tamil, Telugu, Kannada, Bengali, Gujarati, Malayalam, Punjabi, Odia.</p>
+        <div class="ex">speak in Hindi → clean task cards</div>
+      </div>
+      <div class="cap b">
+        <div class="ico">🛡️</div>
+        <h3>Nothing without your OK</h3>
+        <p>Every ✦ shows what it will do first, then the result. Copy, save, or discard.</p>
+        <div class="ex">approval-first, always</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- HOW IT WORKS -->
+  <section id="how">
+    <div class="kicker">how it works</div>
+    <h2>A task's whole life, <span class="accent">one popover</span></h2>
+    <div class="flow">
+      <div class="step"><div class="n">1</div><h4>you dump</h4><p>talk, type, or g g g —<br>review before anything is added</p></div>
+      <div class="step"><div class="n">2</div><h4>bro breaks it down</h4><p>vague goals become<br>small doable steps</p></div>
+      <div class="step"><div class="n">3</div><h4>bro does the doable</h4><p>documents · git · email —<br>each shows its plan first</p></div>
+      <div class="step"><div class="n">4</div><h4>you approve</h4><p>every result is yours to<br>copy, save, or discard</p></div>
+    </div>
+  </section>
+
+  <!-- SCREENSHOTS -->
+  <section id="screenshots">
+    <div class="kicker">the app</div>
+    <h2>Small window, <span class="accent">small ego</span></h2>
+    <p class="sub">Lives in your menu bar. Opens when you need it, disappears when you don't.</p>
+    <div class="shots">
+      <figure class="shot">
+        <img src="shot-popover.png" alt="do-it-bro popover with the task list" loading="lazy">
+        <figcaption>the popover — today's hits, always one click away</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="shot-card.png" alt="an expanded task card with subtasks and progress" loading="lazy">
+        <figcaption>click a card — subtasks, progress, edit</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="shot-result.png" alt="a finished document summary from the agent" loading="lazy">
+        <figcaption>a ✦ result — copy, save, or hear it aloud</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- INSTALL -->
+  <section id="install">
+    <div class="kicker">install</div>
+    <h2>One download, <span class="accent">one minute</span></h2>
+    <div class="install-card">
+      <div class="install-steps">
+        <div class="istep">
+          <div class="num">1</div>
+          <h4>Download & unzip</h4>
+          <p>Hit the download button, then double-click <code>do-it-bro.zip</code>. You get <code>do-it-bro.app</code>.</p>
+        </div>
+        <div class="istep">
+          <div class="num">2</div>
+          <h4>Drag to Applications</h4>
+          <p>Move <code>do-it-bro.app</code> into your <code>Applications</code> folder, then open it — a bull appears in your menu bar.</p>
+        </div>
+        <div class="istep">
+          <div class="num">3</div>
+          <h4>Add your key & talk</h4>
+          <p>Click the bull → ⚙️ → paste your Sarvam API key (free credits at <b>indus.sarvam.ai</b>). Then dump your brain.</p>
+        </div>
+      </div>
+      <div class="callout">
+        <span class="label">First open — macOS Gatekeeper</span>
+        Because bro is an indie app (no Apple notarization yet), macOS shows a warning the first time.
+        Click <strong>Open</strong> anyway → go to <strong>System Settings → Privacy & Security</strong> → scroll to Security →
+        <strong>Open Anyway</strong> → enter your password. That's a one-time step — after this, bro opens like any
+        normal app, forever.
+      </div>
+    </div>
+  </section>
+
+  <!-- PRIVACY -->
+  <section id="privacy">
+    <div class="kicker">privacy</div>
+    <h2>Your stuff is <span class="accent">yours</span></h2>
+    <div class="privacy">
+      <div class="pcard">
+        <h4>🔑 Key in the Keychain</h4>
+        <p>Your Sarvam API key lives in the macOS Keychain — never in a file, never in the app bundle, never synced anywhere.</p>
+      </div>
+      <div class="pcard">
+        <h4>📁 Files on your disk</h4>
+        <p>Tasks, notes and every ✦ output land in <code>~/Documents/do-it-bro/</code> as plain Markdown you own — day by day, readable forever.</p>
+      </div>
+      <div class="pcard">
+        <h4>🎙️ Audio only while transcribing</h4>
+        <p>Your voice goes to Sarvam's speech-to-text only for the moment of transcription, and the clip is deleted right after.</p>
+      </div>
+    </div>
+    <div class="sarvam">
+      <div class="kicker" style="text-align:center;">powered by</div>
+      <div class="row">
+        <span class="schip"><b>Saaras</b> · speech-to-text</span>
+        <span class="schip"><b>Sarvam 105B</b> · tasks · summaries · commits · drafts</span>
+        <span class="schip"><b>Prism</b> · calibrated decisions</span>
+        <span class="schip"><b>Sarvam Vision</b> · reads scanned PDFs</span>
+        <span class="schip"><b>Bulbul</b> · reads results aloud</span>
+      </div>
+      <p style="margin-top:16px; font-size:12px; color:var(--faint); font-weight:600;">
+        Five Sarvam products do the heavy lifting — built for the Sarvam Year-End Hackathon, Resolution 05: "Stop Procrastinating".
+      </p>
+    </div>
+  </section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <img src="bull.png" alt="">
+    <div class="fm">do-it-<span class="bro">bro</span> — you talk. bro does it.</div>
+    <p>
+      <a href="https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip">Download for Mac</a> ·
+      <a href="https://github.com/Aniket-d-d/do-it-bro">GitHub</a> ·
+      <a href="https://github.com/Aniket-d-d/do-it-bro#readme">README</a>
+    </p>
+    <!-- CREDIT LINE — placeholder, fill in when ready:
+         <div class="credit">built by YOUR NAME · <a href="CONTACT LINK">contact</a></div>  -->
+    <p style="margin-top:16px;">© 2026 do-it-bro · no account, no cloud, no nonsense</p>
+  </div>
+</footer>
+
+</body>
+</html>

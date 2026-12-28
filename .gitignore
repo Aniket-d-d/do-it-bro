@@ -8,3 +8,8 @@ build/
 *.key
 tasks.json
 *.wav
+
+# release artifacts (built by make-release.sh, uploaded to GitHub Releases)
+*.app
+doit-bro.zip
+do-it-bro.zip
