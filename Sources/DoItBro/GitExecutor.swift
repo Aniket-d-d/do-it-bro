@@ -195,14 +195,18 @@ enum GitExecutor {
         tryGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], in: repo).status == 0
     }
 
-    /// The exact command shown (with a copy button, NEVER auto-run) when
-    /// the branch has no upstream yet.
-    static func setUpstreamCommand(branch: String) -> String {
-        "git push --set-upstream origin \(branch)"
-    }
-
     /// `git push` — ONLY ever called from an explicit button click.
+    /// First push on a fresh branch (no upstream yet) sets the upstream in
+    /// the same click — one human click, one git action (user decision:
+    /// running set-upstream via the push button beats copy-pasting into
+    /// Terminal; it only ever creates origin/bro-bot).
     static func push(in repo: URL) throws {
-        try git(["push"], in: repo)
+        if hasUpstream(in: repo) {
+            try git(["push"], in: repo)
+        } else {
+            let branch = try git(["branch", "--show-current"], in: repo)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            try git(["push", "--set-upstream", "origin", branch], in: repo)
+        }
     }
 }

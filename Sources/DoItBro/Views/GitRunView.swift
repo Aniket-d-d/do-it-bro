@@ -33,7 +33,6 @@ struct GitRunView: View {
     @State private var commitBody = ""
     @State private var includeUntracked = false
     @State private var committed = false
-    @State private var showSetUpstream = false
 
     /// The user points bro at the repo once — remembered across runs.
     @AppStorage("lastGitRepo") private var lastRepoPath = ""
@@ -260,7 +259,7 @@ struct GitRunView: View {
             infoRow("origin", r.hasOrigin ? (r.originURL ?? "set") : "not set — add it on github first",
                     valueColor: r.hasOrigin ? Palette.textDim : Palette.accentSoft)
             if !r.hasUpstream {
-                infoRow("upstream", "none yet — first push shows the command",
+                infoRow("upstream", "none yet — first push creates origin/bro-bot",
                         valueColor: Palette.faint)
             }
         }
@@ -440,33 +439,10 @@ struct GitRunView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.stroke, lineWidth: 1))
     }
 
-    /// The command shown for a first push on a fresh branch — displayed with
-    /// a copy button, never auto-run (locked decision).
-    @ViewBuilder
-    private var setUpstreamCard: some View {
-        if showSetUpstream, let r = recon {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("FIRST PUSH — RUN THIS IN TERMINAL")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Palette.faint)
-                monoCommand(GitExecutor.setUpstreamCommand(branch: r.branch))
-                Text("bro never runs set-upstream for you — copy it, run it, then push again.")
-                    .font(.system(size: 9))
-                    .foregroundStyle(Palette.faint)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.accentDeep))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Palette.accent.opacity(0.35), lineWidth: 1))
-        }
-    }
-
     // MARK: - Action bar (pinned — one click = one git action)
 
     private var actionBar: some View {
-        VStack(spacing: 8) {
-            setUpstreamCard
-            HStack(spacing: 8) {
+        HStack(spacing: 8) {
                 Text(actionStatus)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.faint)
@@ -500,9 +476,9 @@ struct GitRunView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canPush)
-                .help("git push — runs once, on your click, after commit")
+                .help(canPush ? "git push — runs once, on your click, after commit"
+                              : "commit first")
             }
-        }
     }
 
     private var actionStatus: String {
@@ -510,7 +486,10 @@ struct GitRunView: View {
         if r.isClean { return "nothing to commit" }
         if !r.conflicts.isEmpty { return "resolve merge conflicts first" }
         if !r.isWorkBranch { return r.onMain ? "switch to bro-bot to commit" : "switch to bro-bot manually first" }
-        if committed { return "committed ✓" }
+        if committed {
+            return r.hasUpstream ? "committed ✓ — push when ready"
+                                 : "committed ✓ — push creates origin/bro-bot on github"
+        }
         if !r.hasOrigin { return "origin not set — commit locally, add origin later" }
         return "review the message, then commit"
     }
@@ -679,7 +658,6 @@ struct GitRunView: View {
         guard let repo = repoURL, !busy else { return }
         errorText = nil
         committed = false
-        showSetUpstream = false
         phase = .working
         progressLine = "reading \(repo.lastPathComponent)…"
         busy = true
@@ -808,11 +786,8 @@ struct GitRunView: View {
 
     private func doPush() {
         guard let repo = repoURL, committed else { return }
-        // no upstream → show the exact command, never run it (locked decision)
-        if let r = recon, !r.hasUpstream {
-            showSetUpstream = true
-            return
-        }
+        // first push on a fresh branch sets the upstream in the same click
+        // (still one explicit human click — locked decision, updated)
         runBlocked({
             try GitExecutor.push(in: repo)
         }, done: {

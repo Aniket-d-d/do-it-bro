@@ -174,6 +174,27 @@ enum TaskParser {
         return !words.isDisjoint(with: gitWords)
     }
 
+    /// Unambiguous git intent = an ACTION word (commit/push) together with a
+    /// CONTEXT word (github, repo, branch, code…). This bypasses the models
+    /// on purpose: a false positive costs nothing (the git flow is
+    /// approval-first and would just show "nothing to commit"), while a
+    /// miss leaves the user sparkle-less. Real case that forced this:
+    /// "push my code changes … help me do that" — Prism read "help me" as
+    /// guidance-seeking and dipped under the 0.90 bar; no sparkle appeared.
+    private static let gitActionWords: Set<String> = ["commit", "push"]
+    private static let gitContextWords: Set<String> = [
+        "git", "github", "gitlab", "bitbucket", "repo", "repository",
+        "branch", "code", "codebase"
+    ]
+
+    static func looksLikeStrongGitTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: gitActionWords)
+            && !words.isDisjoint(with: gitContextWords)
+    }
+
     /// Kind constant for the document summarization executor.
     static let documentSummaryKind = "document_summary"
 
@@ -197,14 +218,26 @@ enum TaskParser {
         } else {
             state = title
         }
+        // deterministic fast-path: an unambiguous commit/push request needs
+        // no model opinion (see looksLikeStrongGitTask for why)
+        if looksLikeStrongGitTask(state) {
+            return (true, gitCommitKind)
+        }
         if let p = try? await SarvamClient.shared.decideYesNo(
             state: state,
             instruction: "Is this an AI-doable task: mainly reading and summarizing a document, or mainly committing/pushing code changes with git?",
-            trueCriteria: "Either (1) the task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…); a filename is NOT required — or (2) the task centers on committing and/or pushing code changes with git (e.g. \"commit my changes\", \"push to github\").",
+            trueCriteria: "Either (1) the task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…); a filename is NOT required — or (2) the task centers on committing and/or pushing code changes with git (e.g. \"commit my changes\", \"push to github\"). Requests phrased as asking for help (\"help me commit and push\", \"help me do that\") still count — the user wants the task done for them.",
             falseCriteria: "Anything else — physical chores, calls, writing emails, writing code itself, planning, meetings, or work that neither centers on reading a document nor on git commit/push."
         ) {
-            let exe = p >= sparkleConfidence
-            return (exe, exe ? (looksLikeGitTask(state) ? gitCommitKind : documentSummaryKind) : nil)
+            if p >= sparkleConfidence {
+                return (true, looksLikeGitTask(state) ? gitCommitKind : documentSummaryKind)
+            }
+            // Below the bar: only accept the "no" outright when nothing smells
+            // runnable — otherwise fall through and let 105B give a second
+            // opinion (Prism once dipped under the bar on borderline wording).
+            if !looksLikeDocumentTask(state) && !looksLikeGitTask(state) {
+                return (false, nil)
+            }
         }
 
         // Fallback: 105B JSON classification (old path)
