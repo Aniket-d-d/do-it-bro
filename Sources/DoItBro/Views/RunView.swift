@@ -28,6 +28,13 @@ struct RunView: View {
     @State private var savedAt: URL?
     @State private var busyPulse = false
 
+    // 🔊 read the result aloud (Bulbul)
+    @StateObject private var speaker = SpeechPlayer()
+    @State private var speechState: SpeechState = .idle
+    @AppStorage("speechLanguageCode") private var speechLanguageCode = "en-IN"
+
+    private enum SpeechState { case idle, loading, playing }
+
     var body: some View {
         ZStack {
             DepthBackground()
@@ -50,6 +57,10 @@ struct RunView: View {
             .padding(16)
         }
         .onAppear { busyPulse = true }
+        .onDisappear { speaker.stop() }
+        .onReceive(speaker.$isPlaying) { playing in
+            if !playing, speechState == .playing { speechState = .idle }
+        }
     }
 
     // MARK: - Header
@@ -246,6 +257,8 @@ struct RunView: View {
                 Text("done reading it ✦")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Palette.text)
+                Spacer()
+                speechButton
             }
 
             ScrollView {
@@ -377,6 +390,50 @@ struct RunView: View {
 
     private func discard() {
         onClose() // nothing was applied — task stays exactly as it was
+    }
+
+    // MARK: - Read aloud (Bulbul)
+
+    private var speechButton: some View {
+        Button(action: toggleSpeech) {
+            Image(systemName: speechState == .playing ? "stop.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(speechState == .playing ? Palette.accentSoft : Palette.blueSoft)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Palette.chip))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.edge, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(speechState == .loading)
+        .opacity(speechState == .loading ? 0.4 : 1)
+        .help(speechState == .playing ? "stop reading"
+             : speechState == .loading ? "getting the voice…"
+             : "hear it out loud ✦")
+    }
+
+    private func toggleSpeech() {
+        switch speechState {
+        case .idle:
+            speechState = .loading
+            errorText = nil
+            let text = resultText
+            let lang = speechLanguageCode
+            Task {
+                do {
+                    let chunks = try await SarvamClient.shared.speak(text: text, languageCode: lang)
+                    speechState = .playing
+                    speaker.playOrStop(chunks)
+                } catch {
+                    speechState = .idle
+                    errorText = error.localizedDescription
+                }
+            }
+        case .loading:
+            break
+        case .playing:
+            speaker.stop()
+            speechState = .idle
+        }
     }
 
     /// "Summarize the Q3 report.pdf!" → "summarize-the-q3-report"

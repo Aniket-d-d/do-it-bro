@@ -4,7 +4,7 @@ A Mac menu-bar agent for procrastinators — **Sarvam Year-End Hackathon, Resolu
 
 > One line: *A lightweight Mac menu-bar agent that arranges your daily tasks, breaks big vague goals into small steps, and does the work for you — summarizes documents, commits & pushes your code, drafts your emails — always asking before it acts.*
 
-**In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks** (dictated *and* typed), and an approval-first ✦ agent with **three executors**: it **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF, EML; one or many at once), **commits & pushes your code** (always on a `bro-bot` branch, never main), and **drafts your emails** (you press send). A guided tour walks new users through everything; results are saved to folders you own.
+**In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks** (dictated *and* typed), and an approval-first ✦ agent with **three executors**: it **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF, EML; one or many at once), **commits & pushes your code** (always on a `bro-bot` branch, never main), and **drafts your emails** (you press send). A guided tour walks new users through everything; results are saved to folders you own, and summaries & email drafts can be **read aloud** in any of the 11 languages.
 
 ---
 
@@ -22,23 +22,24 @@ Tap the **?** in the header — it runs a **guided tour** that spotlights every 
 - **🌿 Commit & push your code** — bro reads the diff, writes a Conventional Commit, and hands it over on a **`bro-bot` branch** (never main). One click = one git action: commit, then push. Raw git errors (origin missing, auth, conflicts) shown verbatim on screen
 - **✉️ Draft your emails** — subject + body in your tone, replies included (attach the original `.eml` → quote block + `Re:` subject). You edit every word, then **copy / open in Mail / open Gmail** — **bro never sends**
 - **🛡 Nothing happens without your OK** — every ✦ shows its plan first; you approve every step
+- **🔊 Proofread by ear** — any ✦ result or email draft can be read aloud in all 11 languages (Bulbul) — hear a summary on your commute, hear an email the way its recipient will
 - **📊 Progress that stays honest** — done-today, all-time, current & best streak (never a reset shame counter), plus a separate step tracker
 
 ## The ✦ agent, executor by executor
 
 Bro flags AI-doable tasks **at creation time** (deterministic rules for unambiguous cases, calibrated Prism yes/no ≥ 0.90 confidence with a 105B second opinion otherwise — no sparkle, no chance of chaos). Three executors share one approval-first pattern:
 
-**📄 Documents** — ✦ → preview → pick file(s) → bro reads (Sarvam Vision for PDFs, local for text) → tailored summary → **copy / save & done** — saved to `~/Documents/do-it-bro/<today>/`
+**📄 Documents** — ✦ → preview → pick file(s) → bro reads (Sarvam Vision for PDFs, local for text) → tailored summary → **copy / save & done** (🔊 hear it out loud first) — saved to `~/Documents/do-it-bro/<today>/`
 
 **🌿 Git** — ✦ → point bro at the repo folder (remembered) → he reviews branch, origin, and diff → writes the commit message (**editable**) → you click **commit**, then **push** (first push sets the upstream itself). Your uncommitted changes ride along when bro moves you to `bro-bot`; untracked files are listed and only staged if you tick the box; any git failure shows its own words on screen
 
-**✉️ Email** — ✦ → optional recipient, tone (formal / friendly / short), context file → bro writes subject + body (never invents facts, `[placeholders]` for unknowns) → you edit everything → **copy / open in Mail / open Gmail** — the send button is always yours
+**✉️ Email** — ✦ → optional recipient, tone (formal / friendly / short), context file → bro writes subject + body (never invents facts, `[placeholders]` for unknowns) → you edit everything, 🔊 proofread by ear, then **copy / open in Mail / open Gmail** — the send button is always yours
 
 ## Zero dependencies
 
 Pure Swift + SwiftUI. **No third-party packages at all.** Only Apple frameworks: SwiftUI, AppKit, Foundation, AVFoundation, Security, PDFKit (RTF), UniformTypeIdentifiers. Sarvam API calls are plain `URLSession` (the only shell-out is the system `ditto` for unzipping Document AI results).
 
-**Four Sarvam products, each doing what it's best at:**
+**Four Sarvam products do the heavy lifting; a fifth reads it back:**
 
 | Sarvam product | Role in do-it-bro |
 |---|---|
@@ -46,6 +47,7 @@ Pure Swift + SwiftUI. **No third-party packages at all.** Only Apple frameworks:
 | **Sarvam 105B** | *brain* — transcript → clean tasks + adaptive step breakdowns (dictated & typed); document text → tailored summaries; diffs → Conventional Commit messages; intent + context → email drafts |
 | **Sarvam Prism** | *judgement* — calibrated yes/no decisions ("can bro do this task?") with a 0.90 confidence bar, 105B fallback |
 | **Sarvam Vision** (Document AI) | *eyes* — reads PDFs incl. **scans & handwriting**, any Indic language, tables & layout preserved (₹0.50/page) |
+| **Bulbul** (text-to-speech) | *voice* — reads summaries and email drafts aloud in all 11 languages, so you can proofread by ear before saving or sending |
 
 ## Requirements
 
@@ -130,4 +132,5 @@ Square, transparent background, ≥512×512 PNG. It becomes the in-app mascot an
 - Documents: sent to Sarvam Document AI **only when you press "go bro"** — never silently
 - Git: bro only ever runs git **inside the folder you picked**; read-only inspection is automatic, but commits and pushes happen **only on your button clicks**, always on `bro-bot`, never `main`
 - Email: bro writes drafts and hands them over — he has **no credentials and no ability to send**
+- Read-aloud: the summary/draft text goes to Sarvam's TTS **only when you tap 🔊**; the audio plays locally and is never stored
 - Notes, results & drafts: never leave your Mac (plain `.md` you own)

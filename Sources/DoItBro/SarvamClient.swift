@@ -353,6 +353,133 @@ final class SarvamClient {
         return probability
     }
 
+    // MARK: - Text to speech (Bulbul — reads results & drafts aloud)
+
+    /// bulbul:v3 over v4-flash on purpose: v3's plain named speakers are
+    /// language-neutral (one voice works for all 11 codes), while v4-flash
+    /// personas are locked to one language/style — its default is an "ads"
+    /// persona, wrong fit for reading documents in 10 Indic languages.
+    /// Swap these two constants if a persona voice is ever wanted.
+    private static let ttsModel = "bulbul:v3"
+    private static let ttsSpeaker = "shubh"
+
+    /// Sarvam TTS caps one request at 2,500 characters — stay under it.
+    private static let ttsMaxChars = 2_200
+
+    /// Synthesizes speech for `text` (Markdown summaries and email drafts
+    /// are both fine — markdown noise is stripped first) and returns the
+    /// audio as a list of WAV chunks, played in order by SpeechPlayer.
+    func speak(text: String, languageCode: String) async throws -> [Data] {
+        guard let key = Keychain.load(), !key.isEmpty else {
+            throw SarvamError(message: "No Sarvam API key set. Open Settings (⚙️) and paste your key.")
+        }
+        let chunks = Self.speechChunks(from: text, maxChars: Self.ttsMaxChars)
+        guard !chunks.isEmpty else {
+            throw SarvamError(message: "Nothing to read out loud.")
+        }
+        var audios: [Data] = []
+        for chunk in chunks {
+            var request = URLRequest(url: URL(string: "\(baseURL)/text-to-speech")!)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 90
+            request.setValue(key, forHTTPHeaderField: "api-subscription-key")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let body: [String: Any] = [
+                "text": chunk,
+                "language_code": languageCode,
+                "speaker": Self.ttsSpeaker,
+                "model": Self.ttsModel,
+                "enable_preprocessing": true // numbers & dates spoken properly
+            ]
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw SarvamError(message: "Unexpected network response.")
+            }
+            guard (200..<300).contains(http.statusCode) else {
+                throw SarvamError(message: Self.friendlyError(status: http.statusCode, data: data, context: "Text to speech"))
+            }
+            struct TTSResponse: Decodable { let audios: [String]? }
+            let decoded = try JSONDecoder().decode(TTSResponse.self, from: data)
+            for b64 in decoded.audios ?? [] {
+                if let d = Data(base64Encoded: b64), !d.isEmpty { audios.append(d) }
+            }
+        }
+        guard !audios.isEmpty else {
+            throw SarvamError(message: "Bro couldn't generate the audio. Try again.")
+        }
+        return audios
+    }
+
+    /// Markdown → speakable plain text. Bulbul must never read "##" or
+    /// asterisks aloud: headings/bullets/quotes/bold are stripped, list
+    /// items survive as plain sentences.
+    static func speakableText(_ markdown: String) -> String {
+        var lines: [String] = []
+        for rawLine in markdown.components(separatedBy: "\n") {
+            var l = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !l.isEmpty else { continue }
+            if l == "---" { continue }
+            while l.hasPrefix("#") { l = String(l.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            if l.hasPrefix("- ") || l.hasPrefix("* ") {
+                l = String(l.dropFirst(2))
+            } else if l.hasPrefix("> ") {
+                l = String(l.dropFirst(2))
+            }
+            l = l.replacingOccurrences(of: "**", with: "")
+            l = l.replacingOccurrences(of: "__", with: "")
+            l = l.replacingOccurrences(of: "`", with: "")
+            l = l.trimmingCharacters(in: .whitespaces)
+            if !l.isEmpty { lines.append(l) }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Splits speakable text into TTS-sized chunks: paragraph-first, then
+    /// sentence breaks, then a hard split — every chunk under `maxChars`.
+    static func speechChunks(from markdown: String, maxChars: Int) -> [String] {
+        let clean = speakableText(markdown)
+        guard !clean.isEmpty else { return [] }
+        var chunks: [String] = []
+        var current = ""
+        for paragraph in clean.components(separatedBy: "\n") {
+            let p = paragraph.trimmingCharacters(in: .whitespaces)
+            guard !p.isEmpty else { continue }
+            for piece in splitLong(p, maxChars: maxChars) {
+                if current.isEmpty {
+                    current = piece
+                } else if current.count + piece.count + 1 <= maxChars {
+                    current += " " + piece
+                } else {
+                    chunks.append(current)
+                    current = piece
+                }
+            }
+        }
+        if !current.isEmpty { chunks.append(current) }
+        return chunks
+    }
+
+    /// Breaks one over-long paragraph at the last sentence (or word)
+    /// boundary before the cap; hard-splits only when there is no boundary.
+    private static func splitLong(_ text: String, maxChars: Int) -> [String] {
+        guard text.count > maxChars else { return [text] }
+        var out: [String] = []
+        var rest = Substring(text)
+        while rest.count > maxChars {
+            let head = rest.prefix(maxChars)
+            let cut = head.lastIndex(where: { ".!?".contains($0) }).map { head.index(after: $0) }
+                ?? head.lastIndex(of: " ").map { head.index(after: $0) }
+            let idx = cut ?? head.endIndex
+            out.append(String(rest[..<idx]).trimmingCharacters(in: .whitespaces))
+            rest = rest[idx...]
+        }
+        let tail = rest.trimmingCharacters(in: .whitespaces)
+        if !tail.isEmpty { out.append(tail) }
+        return out.filter { !$0.isEmpty }
+    }
+
     // MARK: - Errors
 
     private static func friendlyError(status: Int, data: Data, context: String) -> String {

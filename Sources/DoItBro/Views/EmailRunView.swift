@@ -39,6 +39,13 @@ struct EmailRunView: View {
     // NB: not "body" — that name is reserved for the View's body
     @State private var emailBody = ""
 
+    // 🔊 proofread the draft by ear (Bulbul)
+    @StateObject private var speaker = SpeechPlayer()
+    @State private var speechState: SpeechState = .idle
+    @AppStorage("speechLanguageCode") private var speechLanguageCode = "en-IN"
+
+    private enum SpeechState { case idle, loading, playing }
+
     var body: some View {
         ZStack {
             DepthBackground()
@@ -53,6 +60,10 @@ struct EmailRunView: View {
                 if let err = errorText { errorCard(err) }
             }
             .padding(16)
+        }
+        .onDisappear { speaker.stop() }
+        .onReceive(speaker.$isPlaying) { playing in
+            if !playing, speechState == .playing { speechState = .idle }
         }
     }
 
@@ -276,6 +287,8 @@ struct EmailRunView: View {
                 Text("draft ready — edit anything ✦")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Palette.text)
+                Spacer()
+                speechButton
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -446,6 +459,8 @@ struct EmailRunView: View {
     private func startGenerate() {
         guard !busy else { return }
         errorText = nil
+        speaker.stop() // a fresh draft invalidates any read-aloud in progress
+        speechState = .idle
         phase = .working
         progressLine = "reading the context…"
         busy = true
@@ -511,6 +526,55 @@ struct EmailRunView: View {
             return
         }
         acceptDraft()
+    }
+
+    // MARK: - Read aloud (Bulbul)
+
+    /// Subject first, then the body — the way the recipient will meet it.
+    private var speakableDraft: String {
+        subject.isEmpty ? emailBody : "\(subject).\n\(emailBody)"
+    }
+
+    private var speechButton: some View {
+        Button(action: toggleSpeech) {
+            Image(systemName: speechState == .playing ? "stop.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(speechState == .playing ? Palette.accentSoft : Palette.blueSoft)
+                .frame(width: 26, height: 26)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Palette.chip))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.edge, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .disabled(speechState == .loading)
+        .opacity(speechState == .loading ? 0.4 : 1)
+        .help(speechState == .playing ? "stop reading"
+             : speechState == .loading ? "getting the voice…"
+             : "proofread by ear ✦")
+    }
+
+    private func toggleSpeech() {
+        switch speechState {
+        case .idle:
+            speechState = .loading
+            errorText = nil
+            let text = speakableDraft
+            let lang = speechLanguageCode
+            Task {
+                do {
+                    let chunks = try await SarvamClient.shared.speak(text: text, languageCode: lang)
+                    speechState = .playing
+                    speaker.playOrStop(chunks)
+                } catch {
+                    speechState = .idle
+                    errorText = error.localizedDescription
+                }
+            }
+        case .loading:
+            break
+        case .playing:
+            speaker.stop()
+            speechState = .idle
+        }
     }
 
     /// Saving the draft + marking done happens on any accept action —
