@@ -4,9 +4,33 @@ A Mac menu-bar agent for procrastinators — **Sarvam Year-End Hackathon, Resolu
 
 > One line: *A lightweight Mac menu-bar agent that arranges your daily tasks, breaks big vague goals into small steps, and does the work for you — summarizes documents, commits & pushes your code, drafts your emails — always asking before it acts.*
 
+**Landing page:** [aniket-d-d.github.io/do-it-bro](https://aniket-d-d.github.io/do-it-bro/) · **Latest download:** [releases/latest](https://github.com/Aniket-d-d/do-it-bro/releases/latest)
+
 **In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks** (dictated *and* typed), and an approval-first ✦ agent with **three executors**: it **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF, EML; one or many at once), **commits & pushes your code** (always on a `bro-bot` branch, never main), and **drafts your emails** (you press send). A guided tour walks new users through everything; results are saved to folders you own, and summaries & email drafts can be **read aloud** in any of the 11 languages.
 
 ---
+
+## Get the app
+
+Download → unzip → drag to Applications → one-time unlock → bull in your menu bar.
+
+1. **Download** [`do-it-bro.zip`](https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip) and double-click it → you get `do-it-bro.app`
+2. **Drag it into Applications**
+3. **Unlock it (one time):** the first open may say *"damaged and can't be opened"* — it isn't. The app just isn't Apple-notarized (free indie build). Paste this into Terminal:
+
+   ```bash
+   xattr -rd com.apple.quarantine /Applications/do-it-bro.app
+   ```
+
+4. **Open it** — a bull appears in your menu bar. Click it → ⚙️ → paste your Sarvam API key (free credits at [indus.sarvam.ai](https://indus.sarvam.ai) → Key Management). Done.
+
+**Comfortable with Terminal?** One command installs everything with **zero warnings** (`curl` downloads never get the quarantine flag — download, unzip into Applications, launch):
+
+```bash
+curl -L -o /tmp/do-it-bro.zip https://github.com/Aniket-d-d/do-it-bro/releases/latest/download/do-it-bro.zip && ditto -x -k /tmp/do-it-bro.zip /Applications && rm /tmp/do-it-bro.zip && open /Applications/do-it-bro.app
+```
+
+**Why "damaged"?** Gatekeeper is Apple's gate for downloaded apps; this free indie build has no paid notarization. The `xattr` command above simply removes the "downloaded" flag — one time only, nothing else changes, no password needed. After that, bro opens like any normal app, forever. (You can verify your download: `shasum -a 256 do-it-bro.zip` against the SHA256 in the [release notes](https://github.com/Aniket-d-d/do-it-bro/releases/latest).)
 
 ## What bro can do
 
@@ -39,7 +63,7 @@ Bro flags AI-doable tasks **at creation time** (deterministic rules for unambigu
 
 Pure Swift + SwiftUI. **No third-party packages at all.** Only Apple frameworks: SwiftUI, AppKit, Foundation, AVFoundation, Security, PDFKit (RTF), UniformTypeIdentifiers. Sarvam API calls are plain `URLSession` (the only shell-out is the system `ditto` for unzipping Document AI results).
 
-**Four Sarvam products do the heavy lifting; a fifth reads it back:**
+**Five Sarvam products do the heavy lifting:**
 
 | Sarvam product | Role in do-it-bro |
 |---|---|
@@ -51,13 +75,20 @@ Pure Swift + SwiftUI. **No third-party packages at all.** Only Apple frameworks:
 
 ## Requirements
 
-- macOS 14+ (Sonoma)
-- Xcode command line tools: `xcode-select --install`
+- macOS 14+ (Sonoma), Apple Silicon
 - A Sarvam API key from [indus.sarvam.ai](https://indus.sarvam.ai) → Key Management (hackathon: 1,000 free credits)
 
-## Build & run
+## How it was built — the four phases
+
+- [x] **Phase 1 — capture:** menu-bar UI + voice intake (Saaras STT → 105B task extraction), review-before-add, daily `.md` notes, Keychain-stored key
+- [x] **Phase 2 — understand:** full UI redesign (mockup v0.4), expandable/editable cards, day planning (week strip + month picker), AI subtask breakdown with auto status sync, honest stats & streaks, `ggg` hotkey
+- [x] **Phase 3 — do:** the ✦ agent — document summarization & comparison (Sarvam Vision), Prism-based classification, multi-file runs, subtask-level execution with sequence locking, git executor (bro-bot branch, Conventional Commits, click-gated commit & push), email executor (drafts, `.eml` replies, mailto/Gmail handover), typed-task auto-breakdown, guided tour, bell, day folders, read-aloud (Bulbul)
+- [x] **Phase 4 — ship:** packaged as a proper `.app` and **released as v0.1.0** on [GitHub Releases](https://github.com/Aniket-d-d/do-it-bro/releases) with a one-minute install, a [landing page](https://aniket-d-d.github.io/do-it-bro/), and a release pipeline (`make-release.sh`: build → secret-scan → zip → SHA256)
+
+## Build from source (for developers)
 
 ```bash
+git clone https://github.com/Aniket-d-d/do-it-bro.git
 cd do-it-bro
 
 # dev run (menu bar app from terminal)
@@ -71,9 +102,12 @@ open build/do-it-bro.app
 ./run.sh
 # or run in place without the /Applications copy:
 # DOITBRO_INSTALL=none ./run.sh
+
+# release packaging: build → secret-scan → do-it-bro.zip → SHA256
+./make-release.sh
 ```
 
-A bull icon appears in your menu bar. Click it → ⚙️ Settings → paste your Sarvam API key (stored in the **macOS Keychain**). Then type in the bottom box, press `g g g`, or tap 🎙 — speak your brain-dump, review the transcript, **add tasks**. When a task shows a ✦, that's bro offering to do it.
+Requires the Xcode command line tools (`xcode-select --install`).
 
 > Voice input needs the bundled `.app` (`./build-app.sh`). With `swift run` the binary is unbundled, so macOS may silently block the microphone.
 
@@ -116,14 +150,6 @@ Sources/DoItBro/Resources/bull.png
 ```
 
 Square, transparent background, ≥512×512 PNG. It becomes the in-app mascot and `build-app.sh` auto-converts it into the macOS app icon (`AppIcon.icns`). Without it, the app still runs with a 🐂 emoji fallback.
-
-## Roadmap
-
-- [x] Phase 1 — UI + voice intake (Saaras STT → 105B task extraction), daily `.md` notes
-- [x] Phase 2 — UI redesign (mockup v0.4), editable/expandable cards, AI subtask breakdown, stats & streaks
-- [x] Phase 3 (core) — ✦ agent: document summarization & comparison (Sarvam Vision), approval-first run flow, Prism-based task classification, multi-file runs, subtask-level execution with sequence locking
-- [x] Phase 3 (rest) — ✦ git executor (bro-bot branch, conventional commits, click-gated push) · ✦ email executor (drafts, .eml replies, mailto/Gmail handover) · typed-task auto-breakdown (adaptive 1–5 steps) · guided tour · bell · day folders
-- [ ] Phase 4 — out-of-reach handling, demo video, leaderboard polish, (post-hackathon: GitHub OAuth draft-to-Gmail)
 
 ## Privacy
 
