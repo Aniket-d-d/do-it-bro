@@ -161,6 +161,13 @@ final class TaskStore: ObservableObject {
         NSWorkspace.shared.open(Self.dir)
     }
 
+    /// Open (creating on demand) a specific day's folder —
+    /// ~/Documents/do-it-bro/YYYY-MM-DD/ — e.g. to drop that day's
+    /// task files (PDFs, notes) next to its notes.md and ✦ outputs.
+    func openDayFolder(_ day: Date) {
+        NSWorkspace.shared.open(Self.dayDir(day))
+    }
+
     // MARK: - Stats (real data only)
 
     struct DayStats {

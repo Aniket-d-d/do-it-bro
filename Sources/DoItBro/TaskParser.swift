@@ -38,10 +38,20 @@ enum TaskParser {
           is OPTIONAL: "summarize report.pdf", "go through the sales CSV",
           "read the meeting notes", "review and summarize a candidate's
           resume for the devops role" are ALL executable. In that case set
-          "exec_kind" to "document_summary". Physical chores, calls, writing
-          emails, coding, planning and everything else that does NOT center
-          on reading a document are NOT executable: "executable": false,
-          "exec_kind": null.
+          "exec_kind" to "document_summary".
+        - Git tasks — "commit my changes", "push to github", "commit and
+          push my code to the repo" — are executable as ONE task:
+          "executable": true, "exec_kind": "git_commit", with NO subtasks.
+          NEVER split commit/push into steps like "commit the changes" +
+          "push to github" — the app handles branch, commit message and
+          push in ONE guided flow. Git tasks are never "big vague goals":
+          do not break them down. Example: "commit and push the hackathon
+          project changes to github" → ONE task, exec_kind "git_commit",
+          subtasks: [].
+        - Writing code itself, physical chores, calls, writing emails,
+          planning and everything else that does NOT center on reading a
+          document or on git commit/push are NOT executable:
+          "executable": false, "exec_kind": null.
         - title: one short imperative sentence in English (translate if needed; keep product/project/person names).
         - note: extra detail worth keeping, in the ORIGINAL spoken language; use "" if none.
         """
@@ -88,7 +98,8 @@ enum TaskParser {
         // extraction call declined but that mention a document.
         for i in results.indices
         where !results[i].executable
-                && looksLikeDocumentTask(results[i].title + " " + results[i].note) {
+                && (looksLikeDocumentTask(results[i].title + " " + results[i].note)
+                    || looksLikeGitTask(results[i].title + " " + results[i].note)) {
             let text = results[i].note.isEmpty
                 ? results[i].title
                 : "\(results[i].title). \(results[i].note)"
@@ -105,14 +116,18 @@ enum TaskParser {
         for i in results.indices where !results[i].subtasks.isEmpty {
             for s in results[i].subtasks.indices
             where !results[i].subtasks[s].executable
-                    && looksLikeDocumentTask(results[i].subtasks[s].title + " " + results[i].title) {
+                    && (looksLikeDocumentTask(results[i].subtasks[s].title + " " + results[i].title)
+                        || looksLikeGitTask(results[i].subtasks[s].title + " " + results[i].title)) {
                 let (exe, kind) = await classifyTyped(
                     title: results[i].subtasks[s].title,
                     parentContext: results[i].title
                 )
                 if exe {
                     results[i].subtasks[s].executable = true
-                    if results[i].execKind == nil { results[i].execKind = kind }
+                    // a git step makes the parent a git task (routing + guard)
+                    if kind == gitCommitKind || results[i].execKind == nil {
+                        results[i].execKind = kind
+                    }
                 }
             }
             // a runnable step makes the parent runnable (sparkle opens the card)
@@ -143,6 +158,22 @@ enum TaskParser {
         return !words.isDisjoint(with: documentWords)
     }
 
+    /// Kind constant for the git commit & push executor.
+    static let gitCommitKind = "git_commit"
+
+    /// Safety-net words for git tasks — a hit only triggers one focused
+    /// classifyTyped re-check; the focused classifier has the final word.
+    private static let gitWords: Set<String> = [
+        "commit", "git", "github", "gitlab", "repo", "repository", "branch"
+    ]
+
+    static func looksLikeGitTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: gitWords)
+    }
+
     /// Kind constant for the document summarization executor.
     static let documentSummaryKind = "document_summary"
 
@@ -168,26 +199,28 @@ enum TaskParser {
         }
         if let p = try? await SarvamClient.shared.decideYesNo(
             state: state,
-            instruction: "Does doing this task mainly mean reading and summarizing a document the user already has?",
-            trueCriteria: "The task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…). A filename is NOT required: e.g. \"review and summarize a candidate's resume for the devops role\" or \"go through the sales CSV\".",
-            falseCriteria: "Anything else — physical chores, calls, writing emails, coding, planning, meetings, or work that does not mainly center on reading a document."
+            instruction: "Is this an AI-doable task: mainly reading and summarizing a document, or mainly committing/pushing code changes with git?",
+            trueCriteria: "Either (1) the task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…); a filename is NOT required — or (2) the task centers on committing and/or pushing code changes with git (e.g. \"commit my changes\", \"push to github\").",
+            falseCriteria: "Anything else — physical chores, calls, writing emails, writing code itself, planning, meetings, or work that neither centers on reading a document nor on git commit/push."
         ) {
             let exe = p >= sparkleConfidence
-            return (exe, exe ? documentSummaryKind : nil)
+            return (exe, exe ? (looksLikeGitTask(state) ? gitCommitKind : documentSummaryKind) : nil)
         }
 
         // Fallback: 105B JSON classification (old path)
         let system = """
         You classify tasks for a Mac task app. The user gave one task.
-        Decide whether an AI agent could do it by reading a document.
-        Respond with ONLY JSON: {"executable":true|false,"exec_kind":"document_summary"|null}
-        - executable=true when the task mainly means READING and SUMMARIZING a
-          document the user already has — a file (PDF, CSV, TXT) or any named
-          document type (resume, CV, report, notes, invoice, proposal,
-          contract, paper…). A filename is NOT required: "review and summarize
-          a candidate's resume for the devops role" is executable.
-        - Physical chores, calls, writing emails, coding, planning →
-          executable=false.
+        Decide whether an AI agent could do it, and of which kind.
+        Respond with ONLY JSON: {"executable":true|false,"exec_kind":"document_summary"|"git_commit"|null}
+        - exec_kind="document_summary" when the task mainly means READING and
+          SUMMARIZING a document the user already has — a file (PDF, CSV, TXT)
+          or any named document type (resume, CV, report, notes, invoice,
+          proposal, contract, paper…). A filename is NOT required: "review and
+          summarize a candidate's resume for the devops role" is executable.
+        - exec_kind="git_commit" when the task mainly means committing and/or
+          pushing code changes with git ("commit my changes", "push to github").
+        - Writing code itself, physical chores, calls, emails, planning →
+          executable=false, exec_kind=null.
         """
         guard let raw = try? await SarvamClient.shared.chat(
             messages: [
@@ -202,7 +235,11 @@ enum TaskParser {
             return (false, nil)
         }
         let exe = p.executable ?? false
-        return (exe, exe ? (p.execKind ?? documentSummaryKind) : nil)
+        if !exe { return (false, nil) }
+        if let kind = p.execKind, kind == gitCommitKind || kind == documentSummaryKind {
+            return (true, kind)
+        }
+        return (true, looksLikeGitTask(state) ? gitCommitKind : documentSummaryKind)
     }
 
     /// Turns raw document text into a summary — fixed core shape (key points
@@ -237,6 +274,63 @@ enum TaskParser {
             jsonMode: false,
             maxTokens: 6000
         )
+    }
+
+    /// Writes a Conventional-Commits commit message from the repo's diff.
+    /// The user edits the result in the review step before anything runs.
+    /// `intent` is the task's title + note — the user's own words for WHY.
+    static func gitCommitMessage(repo: String,
+                                 branch: String,
+                                 changedFiles: [String],
+                                 diff: String,
+                                 intent: String) async throws -> (subject: String, body: String) {
+        var system = """
+        You write git commit messages for do-it-bro, in Conventional Commits format.
+        Respond with ONLY JSON: {"subject":"...","body":"..."}
+        - subject: max 72 chars, exactly "<type>: <summary>" — type is one of
+          feat, fix, docs, style, refactor, perf, test, chore, build, ci.
+          Optional scope like "feat(auth):". Imperative mood, no trailing
+          period, lowercase after the colon.
+        - body: short plain-text explanation (what & why, a few lines, wrap at
+          72 chars) when the change warrants it; "" when trivial. Newlines
+          allowed, no bullet markers needed.
+        - Use ONLY the provided diff and file list — never invent details.
+        """
+        if !intent.isEmpty {
+            system += "\n\nThe user's own words for this commit: \"\(intent)\" — reflect their intent when the diff supports it."
+        }
+        let capped = diff.count > 15_000
+            ? String(diff.prefix(15_000)) + "\n[diff truncated]"
+            : diff
+        let user = """
+        Repo: \(repo)
+        Branch: \(branch)
+        Changed files:
+        \(changedFiles.joined(separator: "\n"))
+
+        Diff:
+        \(capped)
+        """
+        let raw = try await SarvamClient.shared.chat(
+            messages: [
+                ChatMessage(role: "system", content: system),
+                ChatMessage(role: "user", content: user)
+            ],
+            temperature: 0.2,
+            jsonMode: true,
+            maxTokens: 700
+        )
+        struct Msg: Decodable {
+            let subject: String?
+            let body: String?
+        }
+        guard let data = stripFences(raw).data(using: .utf8),
+              let msg = try? JSONDecoder().decode(Msg.self, from: data),
+              let subject = msg.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !subject.isEmpty else {
+            throw SarvamError(message: "Bro couldn't write a commit message — try again.")
+        }
+        return (subject, (msg.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     private struct Payload: Decodable {

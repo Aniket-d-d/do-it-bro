@@ -4,7 +4,7 @@ import AppKit
 struct RootView: View {
     @EnvironmentObject private var store: TaskStore
 
-    private enum Overlay { case none, voice, settings, stats, capabilities }
+    private enum Overlay { case none, voice, settings, stats, capabilities, bell }
     @State private var overlay: Overlay = .none
 
     @State private var selectedDate = Calendar.current.startOfDay(for: Date())
@@ -17,6 +17,12 @@ struct RootView: View {
 
     // only one task card expanded at a time
     @State private var expandedTaskID: UUID?
+
+    // jump from the bell overlay: keep this card expanded across the day switch
+    @State private var jumpTarget: UUID?
+
+    // bell wiggle when there are pending tasks on open
+    @State private var bellWiggle: Double = 0
 
     // ✦ run flow (approval-first execution overlay)
     private struct RunTarget: Equatable {
@@ -39,6 +45,9 @@ struct RootView: View {
             case .voice: VoiceView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             case .settings: SettingsView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             case .stats: StatsView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
+            case .bell: BellView(
+                onClose: { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } },
+                onJump: { task in jumpToTask(task) })
             case .capabilities: CapabilitiesView { withAnimation(.easeInOut(duration: 0.18)) { overlay = .none } }
             }
         }
@@ -49,20 +58,32 @@ struct RootView: View {
         .overlay {
             if let target = runTarget,
                let runTask = store.task(with: target.taskID) {
-                RunView(task: runTask,
-                        subtask: target.subtaskID.flatMap { id in
-                            runTask.subtasks.first { $0.id == id }
-                        },
-                        onClose: { withAnimation(.easeInOut(duration: 0.18)) { runTarget = nil } },
-                        onCelebrate: bullBob)
-                    .transition(.opacity)
-                    .zIndex(20)
+                Group {
+                    if isGitTarget(runTask, subtaskID: target.subtaskID) {
+                        GitRunView(task: runTask,
+                                   subtask: target.subtaskID.flatMap { id in
+                                       runTask.subtasks.first { $0.id == id }
+                                   },
+                                   onClose: { withAnimation(.easeInOut(duration: 0.18)) { runTarget = nil } },
+                                   onCelebrate: bullBob)
+                    } else {
+                        RunView(task: runTask,
+                                subtask: target.subtaskID.flatMap { id in
+                                    runTask.subtasks.first { $0.id == id }
+                                },
+                                onClose: { withAnimation(.easeInOut(duration: 0.18)) { runTarget = nil } },
+                                onCelebrate: bullBob)
+                    }
+                }
+                .transition(.opacity)
+                .zIndex(20)
             }
         }
         .onAppear {
             store.intakeDay = selectedDate
             monthCursor = selectedDate
             installHotkeyMonitor()
+            wiggleBell()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             // Never auto-focus the text field when the popover opens:
@@ -77,8 +98,44 @@ struct RootView: View {
         .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m) } }
         .onChange(of: selectedDate) { _, newDay in
             store.intakeDay = newDay
-            expandedTaskID = nil // different day, different cards
+            if let tid = jumpTarget {
+                // came from the bell — the day switch is part of the jump,
+                // so the tapped card stays expanded
+                expandedTaskID = tid
+                jumpTarget = nil
+            } else {
+                expandedTaskID = nil // different day, different cards
+            }
         }
+    }
+
+    // MARK: - Bell: pending tasks
+
+    /// Option (a): pending = every task not Done.
+    private var hasPendingTasks: Bool {
+        store.tasks.contains { $0.status != .done }
+    }
+
+    /// Small shake on open — only when something is still open.
+    private func wiggleBell() {
+        guard hasPendingTasks else { return }
+        let shake: [Double] = [12, -10, 8, -6, 4, -2, 0]
+        for (i, angle) in shake.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.07) {
+                withAnimation(.easeInOut(duration: 0.07)) { bellWiggle = angle }
+            }
+        }
+    }
+
+    /// Bell row tap → land on the task's day with its card expanded.
+    private func jumpToTask(_ task: TaskItem) {
+        jumpTarget = task.id
+        if !cal.isDate(task.day, inSameDayAs: selectedDate) {
+            selectedDate = task.day
+            monthCursor = task.day
+        }
+        expandedTaskID = task.id
+        withAnimation(.easeInOut(duration: 0.18)) { overlay = .none }
     }
 
     // MARK: - Depth: ambient glows + tinted gradient border (mockup v0.4)
@@ -102,10 +159,18 @@ struct RootView: View {
 
     private var main: some View {
         VStack(spacing: 0) {
-            header
-            weekStrip
-            sectionHead
-            taskList
+            VStack(spacing: 0) {
+                header
+                weekStrip
+                sectionHead
+                taskList
+            }
+            // Clicking anywhere outside the bottom type box drops the caret
+            // ("typing flicker") so the ggg hotkey guard stops seeing "typing".
+            // The bottom bar is deliberately outside this gesture — clicking the
+            // field itself must still focus it.
+            .contentShape(Rectangle())
+            .onTapGesture { dismissTyping() }
             bottomBar
         }
         .overlay {
@@ -122,10 +187,38 @@ struct RootView: View {
         HStack(spacing: 6) {
             Mascot(size: 42)
                 .rotationEffect(.degrees(bobAngle), anchor: .bottom)
-            (Text("do-it-").foregroundStyle(Palette.text)
-             + Text("bro").foregroundStyle(Palette.accentSoft))
-                .font(.system(size: 16, weight: .heavy))
+            VStack(alignment: .leading, spacing: 1) {
+                (Text("do-it-").foregroundStyle(Palette.text)
+                 + Text("bro").foregroundStyle(Palette.accentSoft))
+                    .font(.system(size: 16, weight: .heavy))
+                Text("you talk. bro does it.")
+                    .font(.system(size: 9, weight: .medium))
+                    .kerning(0.3)
+                    .foregroundStyle(Palette.textDim)
+            }
             Spacer()
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { overlay = .bell }
+            } label: {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(hasPendingTasks ? Palette.accentSoft : Palette.textDim)
+                    .frame(width: 30, height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1))
+                    // small orange dot (no number) while open tasks exist
+                    .overlay(alignment: .topTrailing) {
+                        if hasPendingTasks {
+                            Circle()
+                                .fill(Palette.accent)
+                                .frame(width: 7, height: 7)
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+                    .rotationEffect(.degrees(bellWiggle))
+            }
+            .buttonStyle(.plain)
+            .help("pending tasks")
             Button {
                 withAnimation(.easeInOut(duration: 0.18)) { overlay = .stats }
             } label: {
@@ -343,6 +436,16 @@ struct RootView: View {
         return selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
+    /// Git flow when the task — or the tapped STEP — is a git commit/push
+    /// task. Subtasks don't carry their own kind, so a git step is detected
+    /// by its words together with the parent task's context.
+    private func isGitTarget(_ task: TaskItem, subtaskID: UUID?) -> Bool {
+        if task.execKind == TaskParser.gitCommitKind { return true }
+        guard let sid = subtaskID,
+              let sub = task.subtasks.first(where: { $0.id == sid }) else { return false }
+        return TaskParser.looksLikeGitTask(sub.title + " " + task.title)
+    }
+
     private var dayTasks: [TaskItem] { store.tasks(on: selectedDate) }
     private var openCount: Int { dayTasks.filter { $0.status != .done }.count }
     private var firstOpenID: UUID? { dayTasks.first { $0.status != .done }?.id }
@@ -356,6 +459,20 @@ struct RootView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Palette.faint)
             Spacer()
+            Button {
+                store.openDayFolder(selectedDate)
+            } label: {
+                Image(systemName: "folder")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.textDim)
+                    .frame(width: 24, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Palette.card))
+                    .overlay(RoundedRectangle(cornerRadius: 7).stroke(Palette.edge, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help("this day's folder — drop task files here")
+            // keep the icon vertically centred on the text baselines
+            .alignmentGuide(.firstTextBaseline) { d in d.height - 8 }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -374,11 +491,13 @@ struct RootView: View {
                                 isFirstOpen: task.id == firstOpenID,
                                 isExpanded: expandedTaskID == task.id,
                                 onToggleExpand: {
+                                    dismissTyping() // card tap = child gesture, parent blur won't fire
                                     expandedTaskID = (expandedTaskID == task.id) ? nil : task.id
                                 },
                                 onCelebrate: bullBob,
                                 onRun: {
                                     expandedTaskID = nil
+                                    dismissTyping()
                                     withAnimation(.easeInOut(duration: 0.18)) {
                                         runTarget = RunTarget(taskID: task.id, subtaskID: nil)
                                     }
@@ -422,6 +541,15 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 16)
+    }
+
+    // MARK: - Focus: drop the caret so ggg works again
+
+    /// Resigns the text field's first-responder status. Called when tapping
+    /// anywhere outside the bottom type box (or a card), so the blinking caret
+    /// goes away and the "ggg" hotkey monitor's typing guard clears.
+    private func dismissTyping() {
+        NSApp.keyWindow?.makeFirstResponder(nil)
     }
 
     // MARK: - Bottom bar: input + ggg chip + mic
@@ -490,6 +618,12 @@ struct RootView: View {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard let chars = event.characters, !chars.isEmpty else { return event }
             let isTyping = NSApp.keyWindow?.firstResponder is NSTextView
+            // Esc while typing drops the caret (standard macOS feel) — ggg
+            // becomes usable again without reaching for the mouse.
+            if isTyping, chars == "\u{1b}" {
+                dismissTyping()
+                return nil
+            }
             guard !isTyping, chars.lowercased() == "g" else {
                 gTaps.removeAll()
                 return event
