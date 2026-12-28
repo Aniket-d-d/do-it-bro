@@ -2,31 +2,37 @@
 
 A Mac menu-bar agent for procrastinators — **Sarvam Year-End Hackathon, Resolution 05: "Stop Procrastinating"**.
 
-> One line: *A lightweight Mac menu-bar agent that arranges your daily tasks, breaks big vague goals into small steps, does the document work for you — and always asks before it acts.*
+> One line: *A lightweight Mac menu-bar agent that arranges your daily tasks, breaks big vague goals into small steps, and does the work for you — summarizes documents, commits & pushes your code, drafts your emails — always asking before it acts.*
 
-**In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks**, and an approval-first ✦ agent that **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF; one or many at once), **summarizes / compares them**, and saves the result to a folder you own.
+**In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks** (dictated *and* typed), and an approval-first ✦ agent with **three executors**: it **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF, EML; one or many at once), **commits & pushes your code** (always on a `bro-bot` branch, never main), and **drafts your emails** (you press send). A guided tour walks new users through everything; results are saved to folders you own.
 
 ---
 
 ## What bro can do
 
-Tap the **?** in the header for the in-app version. The short list:
+Tap the **?** in the header — it runs a **guided tour** that spotlights every part of the app and ends on the full capability list. The short version:
 
 - **📝 Add tasks your way** — type, press `g g g`, or dictate in 10 Indian languages + English (Hindi, Marathi, Tamil, Telugu, Kannada, Bengali, Gujarati, Malayalam, Punjabi, Odia). You always review the transcript before anything is added
-- **🪜 Big vague goals become small steps** — "plan the hackathon demo" becomes a ≤5-step checklist. Tick them all and the task completes itself (with a little celebration)
-- **✦ Bro does the document work** — a ✦ appears on tasks bro can do. Click it: you see **what bro will do** first, pick the file(s), then he reads them and writes the result
-- **📄 Summarize any document** — PDFs (digital, scanned, even handwritten — via Sarvam Vision), TXT, MD, CSV, RTF, in any Indic language → key points + action items, tailored to *why* you're reading ("…is he fit for DevOps?" → a fit-focused summary)
-- **⚖️ Compare multiple files at once** — pick 2+ documents, get one combined verdict, not separate summaries ("compare my two resumes — which fits DevOps better?")
-- **🛡 Nothing happens without your OK** — plan → result → you choose: **copy, save, or discard**. Every time
+- **🪜 Big vague goals become small steps** — dictated or typed, "plan the hackathon demo" becomes a concrete checklist (as many steps as the goal truly needs, max 5 — never padded). Tick them all and the task completes itself (with a little celebration)
+- **🔔 The bell** — everything you haven't finished, one list sorted by date (soonest/latest toggle); tap a task to jump to its day. The bell wiggles with an orange dot while work is pending
+- **📁 Every day has a folder** — one tap opens `~/Documents/do-it-bro/<day>/` to drop that day's files next to its notes
+- **✦ Bro does the work** — a ✦ appears on tasks bro can handle. Click it: you see **what bro will do** first, approve each step, and bro executes
+- **📄 Summarize any document** — PDFs (digital, scanned, even handwritten — via Sarvam Vision), TXT, MD, CSV, RTF, EML, in any Indic language → key points + action items, tailored to *why* you're reading ("…is he fit for DevOps?" → a fit-focused summary)
+- **⚖️ Compare multiple files at once** — pick 2+ documents, get one combined verdict, not separate summaries
+- **🌿 Commit & push your code** — bro reads the diff, writes a Conventional Commit, and hands it over on a **`bro-bot` branch** (never main). One click = one git action: commit, then push. Raw git errors (origin missing, auth, conflicts) shown verbatim on screen
+- **✉️ Draft your emails** — subject + body in your tone, replies included (attach the original `.eml` → quote block + `Re:` subject). You edit every word, then **copy / open in Mail / open Gmail** — **bro never sends**
+- **🛡 Nothing happens without your OK** — every ✦ shows its plan first; you approve every step
 - **📊 Progress that stays honest** — done-today, all-time, current & best streak (never a reset shame counter), plus a separate step tracker
 
-## The ✦ agent, step by step
+## The ✦ agent, executor by executor
 
-1. Bro flags AI-doable tasks **at creation time** (calibrated yes/no decision, ≥ 0.90 confidence — no sparkle, no chance of chaos)
-2. Tasks with steps show ✦ **on the steps**; a step stays locked until the earlier ones are done
-3. ✦ → preview ("bro will: summarize `report.pdf` → key points + action items") → pick file(s) → **go bro**
-4. Live progress while he works ("reading page 2/5…", "reading file 2/3…")
-5. You get the result → **copy / discard / save & done ✦** — saved to `~/Documents/do-it-bro/<today>/` and the task (or step) is marked done
+Bro flags AI-doable tasks **at creation time** (deterministic rules for unambiguous cases, calibrated Prism yes/no ≥ 0.90 confidence with a 105B second opinion otherwise — no sparkle, no chance of chaos). Three executors share one approval-first pattern:
+
+**📄 Documents** — ✦ → preview → pick file(s) → bro reads (Sarvam Vision for PDFs, local for text) → tailored summary → **copy / save & done** — saved to `~/Documents/do-it-bro/<today>/`
+
+**🌿 Git** — ✦ → point bro at the repo folder (remembered) → he reviews branch, origin, and diff → writes the commit message (**editable**) → you click **commit**, then **push** (first push sets the upstream itself). Your uncommitted changes ride along when bro moves you to `bro-bot`; untracked files are listed and only staged if you tick the box; any git failure shows its own words on screen
+
+**✉️ Email** — ✦ → optional recipient, tone (formal / friendly / short), context file → bro writes subject + body (never invents facts, `[placeholders]` for unknowns) → you edit everything → **copy / open in Mail / open Gmail** — the send button is always yours
 
 ## Zero dependencies
 
@@ -37,7 +43,7 @@ Pure Swift + SwiftUI. **No third-party packages at all.** Only Apple frameworks:
 | Sarvam product | Role in do-it-bro |
 |---|---|
 | **Saaras** (`saaras:v4`) | *ears* — speech-to-text of dictated tasks (English + 10 Indian languages) |
-| **Sarvam 105B** | *brain* — transcript → clean tasks + ≤5-step breakdowns; document text → tailored summaries |
+| **Sarvam 105B** | *brain* — transcript → clean tasks + adaptive step breakdowns (dictated & typed); document text → tailored summaries; diffs → Conventional Commit messages; intent + context → email drafts |
 | **Sarvam Prism** | *judgement* — calibrated yes/no decisions ("can bro do this task?") with a 0.90 confidence bar, 105B fallback |
 | **Sarvam Vision** (Document AI) | *eyes* — reads PDFs incl. **scans & handwriting**, any Indic language, tables & layout preserved (₹0.50/page) |
 
@@ -76,10 +82,21 @@ A bull icon appears in your menu bar. Click it → ⚙️ Settings → paste you
 ├── tasks.json              # app state
 └── 2026-01-03/             # one folder per day
     ├── notes.md            # human-readable daily notes (checkbox list, incl. subtask checkboxes)
-    └── <output>-summary.md # ✦ results, saved under the day they were created
+    ├── <output>-summary.md # ✦ document results, saved under the day they were created
+    └── <email>-draft.md    # ✦ email drafts, saved when you accept them
 ```
 
 You own all of it — plain markdown, no lock-in. (Older flat `YYYY-MM-DD.md` files are migrated into date folders automatically on first launch.)
+
+## The bro-bot rule (git)
+
+Commits and pushes made through bro **never touch `main`/`master`**:
+
+- On `main`? An explicit "switch to bro-bot" click moves you there first (uncommitted changes ride along) — the branch is created on demand
+- On any other branch? Bro refuses and shows you the manual `git checkout bro-bot` command
+- On `bro-bot`? Full speed — commit, then push, one click each
+
+Nothing is ever chained or automatic: read-only inspection runs by itself, but every write to your repo is a button you pressed.
 
 ## Task states
 
@@ -103,12 +120,14 @@ Square, transparent background, ≥512×512 PNG. It becomes the in-app mascot an
 - [x] Phase 1 — UI + voice intake (Saaras STT → 105B task extraction), daily `.md` notes
 - [x] Phase 2 — UI redesign (mockup v0.4), editable/expandable cards, AI subtask breakdown, stats & streaks
 - [x] Phase 3 (core) — ✦ agent: document summarization & comparison (Sarvam Vision), approval-first run flow, Prism-based task classification, multi-file runs, subtask-level execution with sequence locking
-- [ ] Phase 3 (rest) — more executors: idea → next steps, git commit/PR text from `git diff`, email drafts (with approval)
-- [ ] Phase 4 — DOCX/XLSX parsing tier, out-of-reach handling, demo video, leaderboard polish
+- [x] Phase 3 (rest) — ✦ git executor (bro-bot branch, conventional commits, click-gated push) · ✦ email executor (drafts, .eml replies, mailto/Gmail handover) · typed-task auto-breakdown (adaptive 1–5 steps) · guided tour · bell · day folders
+- [ ] Phase 4 — DOCX/XLSX parsing tier, out-of-reach handling, demo video, leaderboard polish, (post-hackathon: GitHub OAuth draft-to-Gmail)
 
 ## Privacy
 
 - API key: macOS Keychain only, never a file
 - Audio: recorded locally, sent to Sarvam **only** when you stop recording, deleted right after transcription
 - Documents: sent to Sarvam Document AI **only when you press "go bro"** — never silently
-- Notes & results: never leave your Mac (plain `.md` you own)
+- Git: bro only ever runs git **inside the folder you picked**; read-only inspection is automatic, but commits and pushes happen **only on your button clicks**, always on `bro-bot`, never `main`
+- Email: bro writes drafts and hands them over — he has **no credentials and no ability to send**
+- Notes, results & drafts: never leave your Mac (plain `.md` you own)

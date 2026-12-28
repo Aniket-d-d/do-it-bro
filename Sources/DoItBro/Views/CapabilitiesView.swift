@@ -25,7 +25,7 @@ struct CapabilitiesView: View {
               tint: Palette.accentSoft,
               short: "summarize documents",
               title: "summarize any document",
-              detail: "PDFs (even scanned or handwritten), TXT, MD, CSV, RTF — in any Indic language.",
+              detail: "PDFs (even scanned or handwritten), TXT, MD, CSV, RTF, EML — in any Indic language.",
               example: "“summarize this invoice” → key points, amounts, due dates, action items"),
         .init(icon: "arrow.left.arrow.right",
               tint: Palette.blueSoft,
@@ -33,12 +33,24 @@ struct CapabilitiesView: View {
               title: "compare multiple files at once",
               detail: "Pick 2+ documents and get one combined verdict, not separate summaries.",
               example: "“compare my two resumes — which is better for DevOps?”"),
+        .init(icon: "envelope.fill",
+              tint: Palette.accentSoft,
+              short: "draft emails",
+              title: "draft your emails — you send them",
+              detail: "Bro writes the subject and body (replies too — attach the original .eml), you edit every word and press send in Mail or Gmail.",
+              example: "“write an email asking for a deadline extension” → a ready draft, opened for you"),
+        .init(icon: "arrow.triangle.branch",
+              tint: Palette.blueSoft,
+              short: "commit & push code",
+              title: "commit & push your code",
+              detail: "Bro reads the diff, writes a conventional commit, and hands it over — always on the bro-bot branch, never main. One click per git action.",
+              example: "“commit and push my changes” → review → commit → push"),
         .init(icon: "list.number",
               tint: Palette.blueSoft,
               short: "break down goals",
               title: "break big vague goals into steps",
-              detail: "One messy sentence becomes up to 5 concrete, doable steps.",
-              example: "“plan the hackathon demo” → a 5-step checklist"),
+              detail: "One messy sentence becomes concrete, doable steps — as many as it truly needs, max 5.",
+              example: "“plan the hackathon demo” → a step-by-step checklist"),
         .init(icon: "sparkle",
               tint: Palette.accentSoft,
               short: "do steps for you",
@@ -59,9 +71,16 @@ struct CapabilitiesView: View {
               example: "approval-first, always"),
     ]
 
-    /// 2 rows × 3 columns.
+    /// Rows of up to 3 boxes (currently 3 + 3 + 2).
     private var rows: [[Cap]] {
-        [Array(capabilities[0..<3]), Array(capabilities[3..<6])]
+        var grouped: [[Cap]] = []
+        var index = 0
+        while index < capabilities.count {
+            let end = min(index + 3, capabilities.count)
+            grouped.append(Array(capabilities[index..<end]))
+            index = end
+        }
+        return grouped
     }
 
     var body: some View {
@@ -96,15 +115,15 @@ struct CapabilitiesView: View {
             Button {
                 onClose()
             } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.textDim)
-                    .frame(width: 30, height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.card))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.edge, lineWidth: 1))
+                Text("got it ✦")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.onAccent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Capsule().fill(Palette.accent))
             }
             .buttonStyle(.plain)
-            .help("close")
+            .help("done")
         }
     }
 

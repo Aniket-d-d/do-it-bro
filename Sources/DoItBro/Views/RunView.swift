@@ -186,7 +186,7 @@ struct RunView: View {
                                     : (fileURLs.count > 1 ? "doc.on.doc.fill" : "doc.fill"))
                     .font(.system(size: 10))
                     .foregroundStyle(fileURLs.isEmpty ? Palette.blueSoft : Palette.accentSoft)
-                Text(fileURLs.isEmpty ? "choose file(s)… (PDF · TXT · MD · CSV · RTF)"
+                Text(fileURLs.isEmpty ? "choose file(s)… (PDF · TXT · MD · CSV · RTF · EML)"
                                       : fileLabel)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(fileURLs.isEmpty ? Palette.blueSoft : Palette.text)
@@ -328,12 +328,9 @@ struct RunView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = true // one task, many documents
-        panel.allowedContentTypes = [
-            UTType.pdf,
-            UTType.plainText,
-            UTType.commaSeparatedText,
-            UTType.rtf
-        ]
+        var contentTypes: [UTType] = [.pdf, .plainText, .commaSeparatedText, .rtf]
+        if let eml = UTType(filenameExtension: "eml") { contentTypes.append(eml) }
+        panel.allowedContentTypes = contentTypes
         panel.message = "Pick the document(s) bro should read"
         panel.begin { response in
             guard response == .OK else { return }

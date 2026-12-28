@@ -122,6 +122,21 @@ final class TaskStore: ObservableObject {
         persist()
     }
 
+    /// Sets the subtask checklist of a task — the typed-path vague-goal
+    /// breakdown (dictated tasks get theirs from the extraction prompt).
+    /// Only fills EMPTY checklists — never overwrites steps the user made.
+    func setSubtasks(titles: [String], for id: UUID) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        guard tasks[i].subtasks.isEmpty else { return }
+        let cleaned = titles
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cleaned.isEmpty else { return }
+        tasks[i].subtasks = cleaned.map { Subtask(title: $0) }
+        syncParentStatus(index: i)
+        persist()
+    }
+
     func updateSubtask(taskID: UUID, subtaskID: UUID, title: String) {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty,
@@ -159,6 +174,13 @@ final class TaskStore: ObservableObject {
     func openFolder() {
         Self.ensureDir()
         NSWorkspace.shared.open(Self.dir)
+    }
+
+    /// Open (creating on demand) a specific day's folder —
+    /// ~/Documents/do-it-bro/YYYY-MM-DD/ — e.g. to drop that day's
+    /// task files (PDFs, notes) next to its notes.md and ✦ outputs.
+    func openDayFolder(_ day: Date) {
+        NSWorkspace.shared.open(Self.dayDir(day))
     }
 
     // MARK: - Stats (real data only)
@@ -296,14 +318,15 @@ final class TaskStore: ObservableObject {
     }
 
     /// ✦ outputs land in TODAY's directory, so over time it's obvious
-    /// what was produced on which date.
+    /// what was produced on which date. `suffix` distinguishes the kind of
+    /// output ("-summary" for document runs, "-draft" for emails).
     @discardableResult
-    func saveOutput(_ text: String, baseName: String) -> URL {
+    func saveOutput(_ text: String, baseName: String, suffix: String = "-summary") -> URL {
         let folder = Self.dayDir(Date())
-        var candidate = folder.appendingPathComponent("\(baseName)-summary.md")
+        var candidate = folder.appendingPathComponent("\(baseName)\(suffix).md")
         var n = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appendingPathComponent("\(baseName)-summary-\(n).md")
+            candidate = folder.appendingPathComponent("\(baseName)\(suffix)-\(n).md")
             n += 1
         }
         try? text.write(to: candidate, atomically: true, encoding: .utf8)

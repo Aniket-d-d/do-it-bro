@@ -7,7 +7,7 @@ import Foundation
 /// - TXT / MD / CSV → read locally (already text — instant, free)
 /// - RTF → built-in NSAttributedString reader
 enum DocumentExecutor {
-    static let supportedExtensions: Set<String> = ["pdf", "txt", "md", "csv", "rtf"]
+    static let supportedExtensions: Set<String> = ["pdf", "txt", "md", "csv", "rtf", "eml"]
 
     static func isSupported(_ url: URL) -> Bool {
         supportedExtensions.contains(url.pathExtension.lowercased())
@@ -91,6 +91,8 @@ enum DocumentExecutor {
             return try await SarvamClient.shared.parseDocument(fileURL: url, onProgress: onProgress)
         case "rtf":
             return try readRTF(url)
+        case "eml":
+            return try EmailExecutor.textFromEML(url)
         default: // txt, md, csv — plain text, read directly
             let data = try Data(contentsOf: url)
             guard let s = String(data: data, encoding: .utf8)

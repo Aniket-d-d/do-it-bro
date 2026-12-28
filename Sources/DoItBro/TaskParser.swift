@@ -14,8 +14,10 @@ enum TaskParser {
         Rules:
         - 1 to 8 tasks. Merge duplicates. NEVER invent tasks that were not said.
         - If the user dictates ONE big or vague goal (e.g. "plan the demo",
-          "get fit", "finish the project"), return it as ONE task and break it
-          into at most 5 concrete, small, doable steps in "subtasks".
+          "get fit", "finish the project"), return it as ONE task and break
+          it into concrete, small, doable steps in "subtasks" — as many as
+          the goal truly needs (1 to 5), never padded to five; a simple
+          goal may need just 2.
         - If the user lists several separate tasks, return them as separate
           tasks with no "subtasks".
         - Each subtask is an OBJECT: {"title": "...", "executable": true|false}.
@@ -38,10 +40,25 @@ enum TaskParser {
           is OPTIONAL: "summarize report.pdf", "go through the sales CSV",
           "read the meeting notes", "review and summarize a candidate's
           resume for the devops role" are ALL executable. In that case set
-          "exec_kind" to "document_summary". Physical chores, calls, writing
-          emails, coding, planning and everything else that does NOT center
-          on reading a document are NOT executable: "executable": false,
-          "exec_kind": null.
+          "exec_kind" to "document_summary".
+        - Git tasks — "commit my changes", "push to github", "commit and
+          push my code to the repo" — are executable as ONE task:
+          "executable": true, "exec_kind": "git_commit", with NO subtasks.
+          NEVER split commit/push into steps like "commit the changes" +
+          "push to github" — the app handles branch, commit message and
+          push in ONE guided flow. Git tasks are never "big vague goals":
+          do not break them down. Example: "commit and push the hackathon
+          project changes to github" → ONE task, exec_kind "git_commit",
+          subtasks: [].
+        - Email tasks — "write an email to my professor asking for an
+          extension", "draft a reply to the recruiter" — are executable as
+          ONE task: "executable": true, "exec_kind": "email_draft", with NO
+          subtasks (bro drafts it, the user sends it — sending is never a
+          step). NEVER split into "write" + "send" steps.
+        - Writing code itself, physical chores, calls, planning and
+          everything else that does NOT center on reading a document, on
+          git commit/push, or on drafting an email are NOT executable:
+          "executable": false, "exec_kind": null.
         - title: one short imperative sentence in English (translate if needed; keep product/project/person names).
         - note: extra detail worth keeping, in the ORIGINAL spoken language; use "" if none.
         """
@@ -85,14 +102,17 @@ enum TaskParser {
         }
 
         // ✦ safety net: one focused, low-temperature re-check for tasks the
-        // extraction call declined but that mention a document.
-        for i in results.indices
-        where !results[i].executable
-                && looksLikeDocumentTask(results[i].title + " " + results[i].note) {
-            let text = results[i].note.isEmpty
+        // extraction call declined but that smell runnable.
+        for i in results.indices where !results[i].executable {
+            let text = results[i].title + " " + results[i].note
+            let smellsRunnable = looksLikeDocumentTask(text)
+                || looksLikeGitTask(text)
+                || looksLikeEmailTask(text)
+            guard smellsRunnable else { continue }
+            let checkText = results[i].note.isEmpty
                 ? results[i].title
                 : "\(results[i].title). \(results[i].note)"
-            let (exe, kind) = await classifyTyped(title: text)
+            let (exe, kind) = await classifyTyped(title: checkText)
             if exe {
                 results[i].executable = true
                 results[i].execKind = kind
@@ -105,14 +125,19 @@ enum TaskParser {
         for i in results.indices where !results[i].subtasks.isEmpty {
             for s in results[i].subtasks.indices
             where !results[i].subtasks[s].executable
-                    && looksLikeDocumentTask(results[i].subtasks[s].title + " " + results[i].title) {
+                    && (looksLikeDocumentTask(results[i].subtasks[s].title + " " + results[i].title)
+                        || looksLikeGitTask(results[i].subtasks[s].title + " " + results[i].title)
+                        || looksLikeEmailTask(results[i].subtasks[s].title + " " + results[i].title)) {
                 let (exe, kind) = await classifyTyped(
                     title: results[i].subtasks[s].title,
                     parentContext: results[i].title
                 )
                 if exe {
                     results[i].subtasks[s].executable = true
-                    if results[i].execKind == nil { results[i].execKind = kind }
+                    // a git step makes the parent a git task (routing + guard)
+                    if kind == gitCommitKind || results[i].execKind == nil {
+                        results[i].execKind = kind
+                    }
                 }
             }
             // a runnable step makes the parent runnable (sparkle opens the card)
@@ -143,6 +168,68 @@ enum TaskParser {
         return !words.isDisjoint(with: documentWords)
     }
 
+    /// Kind constant for the git commit & push executor.
+    static let gitCommitKind = "git_commit"
+
+    /// Safety-net words for git tasks — a hit only triggers one focused
+    /// classifyTyped re-check; the focused classifier has the final word.
+    private static let gitWords: Set<String> = [
+        "commit", "git", "github", "gitlab", "repo", "repository", "branch"
+    ]
+
+    static func looksLikeGitTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: gitWords)
+    }
+
+    /// Unambiguous git intent = an ACTION word (commit/push) together with a
+    /// CONTEXT word (github, repo, branch, code…). This bypasses the models
+    /// on purpose: a false positive costs nothing (the git flow is
+    /// approval-first and would just show "nothing to commit"), while a
+    /// miss leaves the user sparkle-less. Real case that forced this:
+    /// "push my code changes … help me do that" — Prism read "help me" as
+    /// guidance-seeking and dipped under the 0.90 bar; no sparkle appeared.
+    private static let gitActionWords: Set<String> = ["commit", "push"]
+    private static let gitContextWords: Set<String> = [
+        "git", "github", "gitlab", "bitbucket", "repo", "repository",
+        "branch", "code", "codebase"
+    ]
+
+    static func looksLikeStrongGitTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: gitActionWords)
+            && !words.isDisjoint(with: gitContextWords)
+    }
+
+    /// Kind constant for the email drafting executor.
+    static let emailDraftKind = "email_draft"
+
+    /// Unambiguous email-intent = an ACTION word (write/draft/compose/reply)
+    /// with an EMAIL context word. Bypasses the models on purpose — same
+    /// reasoning as the git fast-path: a false positive costs nothing (bro
+    /// just drafts), a miss leaves the user sparkle-less.
+    private static let emailActionWords: Set<String> = ["write", "draft", "compose", "reply"]
+    private static let emailContextWords: Set<String> = ["email", "mail", "gmail", "inbox"]
+
+    static func looksLikeStrongEmailTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: emailActionWords)
+            && !words.isDisjoint(with: emailContextWords)
+    }
+
+    static func looksLikeEmailTask(_ text: String) -> Bool {
+        let words = Set(text.lowercased().components(
+            separatedBy: CharacterSet.alphanumerics.inverted
+        ).filter { !$0.isEmpty })
+        return !words.isDisjoint(with: emailContextWords)
+    }
+
     /// Kind constant for the document summarization executor.
     static let documentSummaryKind = "document_summary"
 
@@ -166,28 +253,52 @@ enum TaskParser {
         } else {
             state = title
         }
+        // deterministic fast-path: an unambiguous commit/push request needs
+        // no model opinion (see looksLikeStrongGitTask for why)
+        if looksLikeStrongGitTask(state) {
+            return (true, gitCommitKind)
+        }
+        // same idea for unambiguous email-drafting requests
+        if looksLikeStrongEmailTask(state) {
+            return (true, emailDraftKind)
+        }
         if let p = try? await SarvamClient.shared.decideYesNo(
             state: state,
-            instruction: "Does doing this task mainly mean reading and summarizing a document the user already has?",
-            trueCriteria: "The task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…). A filename is NOT required: e.g. \"review and summarize a candidate's resume for the devops role\" or \"go through the sales CSV\".",
-            falseCriteria: "Anything else — physical chores, calls, writing emails, coding, planning, meetings, or work that does not mainly center on reading a document."
+            instruction: "Is this an AI-doable task: mainly reading and summarizing a document, mainly committing/pushing code changes with git, or mainly drafting an email?",
+            trueCriteria: "Any of: (1) the task centers on reading/summarizing a document or file the user has — a file (PDF, CSV, TXT) or a named document type (resume, CV, report, notes, invoice, proposal, contract, paper, transcript…); a filename is NOT required; (2) the task centers on committing and/or pushing code changes with git (e.g. \"commit my changes\", \"push to github\"); (3) the task centers on writing or drafting an email or a reply to one (\"write an email to my professor\", \"draft a reply to the recruiter\"). Requests phrased as asking for help (\"help me commit and push\", \"help me do that\") still count — the user wants the task done for them.",
+            falseCriteria: "Anything else — physical chores, calls, writing code itself, planning, meetings, checking or SENDING email (bro drafts, the user sends), or work that centers on none of the three."
         ) {
-            let exe = p >= sparkleConfidence
-            return (exe, exe ? documentSummaryKind : nil)
+            if p >= sparkleConfidence {
+                if looksLikeStrongEmailTask(state) { return (true, emailDraftKind) }
+                if looksLikeGitTask(state) { return (true, gitCommitKind) }
+                return (true, documentSummaryKind)
+            }
+            // Below the bar: only accept the "no" outright when nothing smells
+            // runnable — otherwise fall through and let 105B give a second
+            // opinion (Prism once dipped under the bar on borderline wording).
+            if !looksLikeDocumentTask(state) && !looksLikeGitTask(state) && !looksLikeEmailTask(state) {
+                return (false, nil)
+            }
         }
 
         // Fallback: 105B JSON classification (old path)
         let system = """
         You classify tasks for a Mac task app. The user gave one task.
-        Decide whether an AI agent could do it by reading a document.
-        Respond with ONLY JSON: {"executable":true|false,"exec_kind":"document_summary"|null}
-        - executable=true when the task mainly means READING and SUMMARIZING a
-          document the user already has — a file (PDF, CSV, TXT) or any named
-          document type (resume, CV, report, notes, invoice, proposal,
-          contract, paper…). A filename is NOT required: "review and summarize
-          a candidate's resume for the devops role" is executable.
-        - Physical chores, calls, writing emails, coding, planning →
-          executable=false.
+        Decide whether an AI agent could do it, and of which kind.
+        Respond with ONLY JSON: {"executable":true|false,"exec_kind":"document_summary"|"git_commit"|"email_draft"|null}
+        - exec_kind="document_summary" when the task mainly means READING and
+          SUMMARIZING a document the user already has — a file (PDF, CSV, TXT)
+          or any named document type (resume, CV, report, notes, invoice,
+          proposal, contract, paper…). A filename is NOT required: "review and
+          summarize a candidate's resume for the devops role" is executable.
+        - exec_kind="git_commit" when the task mainly means committing and/or
+          pushing code changes with git ("commit my changes", "push to github").
+        - exec_kind="email_draft" when the task mainly means writing/drafting
+          an email or a reply to one ("write an email to my professor",
+          "draft a reply to the recruiter"). Sending/checking email is NOT
+          this — only drafting.
+        - Writing code itself, physical chores, calls, planning →
+          executable=false, exec_kind=null.
         """
         guard let raw = try? await SarvamClient.shared.chat(
             messages: [
@@ -202,7 +313,13 @@ enum TaskParser {
             return (false, nil)
         }
         let exe = p.executable ?? false
-        return (exe, exe ? (p.execKind ?? documentSummaryKind) : nil)
+        if !exe { return (false, nil) }
+        if let kind = p.execKind,
+           kind == gitCommitKind || kind == documentSummaryKind || kind == emailDraftKind {
+            return (true, kind)
+        }
+        if looksLikeStrongEmailTask(state) { return (true, emailDraftKind) }
+        return (true, looksLikeGitTask(state) ? gitCommitKind : documentSummaryKind)
     }
 
     /// Turns raw document text into a summary — fixed core shape (key points
@@ -237,6 +354,155 @@ enum TaskParser {
             jsonMode: false,
             maxTokens: 6000
         )
+    }
+
+    /// Writes a Conventional-Commits commit message from the repo's diff.
+    /// The user edits the result in the review step before anything runs.
+    /// `intent` is the task's title + note — the user's own words for WHY.
+    static func gitCommitMessage(repo: String,
+                                 branch: String,
+                                 changedFiles: [String],
+                                 diff: String,
+                                 intent: String) async throws -> (subject: String, body: String) {
+        var system = """
+        You write git commit messages for do-it-bro, in Conventional Commits format.
+        Respond with ONLY JSON: {"subject":"...","body":"..."}
+        - subject: max 72 chars, exactly "<type>: <summary>" — type is one of
+          feat, fix, docs, style, refactor, perf, test, chore, build, ci.
+          Optional scope like "feat(auth):". Imperative mood, no trailing
+          period, lowercase after the colon.
+        - body: short plain-text explanation (what & why, a few lines, wrap at
+          72 chars) when the change warrants it; "" when trivial. Newlines
+          allowed, no bullet markers needed.
+        - Use ONLY the provided diff and file list — never invent details.
+        """
+        if !intent.isEmpty {
+            system += "\n\nThe user's own words for this commit: \"\(intent)\" — reflect their intent when the diff supports it."
+        }
+        let capped = diff.count > 15_000
+            ? String(diff.prefix(15_000)) + "\n[diff truncated]"
+            : diff
+        let user = """
+        Repo: \(repo)
+        Branch: \(branch)
+        Changed files:
+        \(changedFiles.joined(separator: "\n"))
+
+        Diff:
+        \(capped)
+        """
+        let raw = try await SarvamClient.shared.chat(
+            messages: [
+                ChatMessage(role: "system", content: system),
+                ChatMessage(role: "user", content: user)
+            ],
+            temperature: 0.2,
+            jsonMode: true,
+            maxTokens: 700
+        )
+        struct Msg: Decodable {
+            let subject: String?
+            let body: String?
+        }
+        guard let data = stripFences(raw).data(using: .utf8),
+              let msg = try? JSONDecoder().decode(Msg.self, from: data),
+              let subject = msg.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !subject.isEmpty else {
+            throw SarvamError(message: "Bro couldn't write a commit message — try again.")
+        }
+        return (subject, (msg.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Drafts an email with sarvam-105b — subject + body, ready for the user
+    /// to review and send. Bro never sends; this only writes.
+    static func draftEmail(recipient: String,
+                           tone: String,
+                           context: String?,
+                           contextIsReply: Bool,
+                           intent: String) async throws -> (to: String, subject: String, body: String) {
+        var system = """
+        You draft emails for do-it-bro. The user wants an email written; the user will review every word and send it themselves.
+        Respond with ONLY JSON: {"to":"","subject":"","body":""}
+        - to: the recipient's email address ONLY if it is given by the user or appears in the context (e.g. a From: header); otherwise "".
+        - subject: concise; when this is a REPLY, keep "Re: <original subject>".
+        - body: the full email text — greeting, message, closing. Plain text with line breaks, no markdown, and do NOT repeat the subject inside the body.
+        - Match the requested tone. Write in the same language as the user's request (English if mixed).
+        - NEVER invent facts, names, dates or promises. Use [placeholders] for anything unknown (e.g. [Professor's name]).
+        """
+        if !intent.isEmpty {
+            system += "\n\nThe user's request: \"\(intent)\" — this is WHY the email is being written; shape the draft around it."
+        }
+        if !tone.isEmpty {
+            system += "\n\nTone: \(tone)."
+        }
+        var user = "Recipient (may be empty): \(recipient.isEmpty ? "not given" : recipient)"
+        if let context, !context.isEmpty {
+            let capped = context.count > 10_000
+                ? String(context.prefix(10_000)) + "\n[context truncated]"
+                : context
+            user += "\n\nContext (\(contextIsReply ? "the email being replied to" : "reference material") — base the draft on it, answer anything it asks:\n\(capped)"
+        }
+        let raw = try await SarvamClient.shared.chat(
+            messages: [
+                ChatMessage(role: "system", content: system),
+                ChatMessage(role: "user", content: user)
+            ],
+            temperature: 0.4,
+            jsonMode: true,
+            maxTokens: 2000
+        )
+        struct Draft: Decodable {
+            let to: String?
+            let subject: String?
+            let body: String?
+        }
+        guard let data = stripFences(raw).data(using: .utf8),
+              let d = try? JSONDecoder().decode(Draft.self, from: data),
+              let subject = d.subject?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !subject.isEmpty,
+              let body = d.body?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !body.isEmpty else {
+            throw SarvamError(message: "Bro couldn't write the email — try again.")
+        }
+        return (d.to?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", subject, body)
+    }
+
+    /// Typed tasks bypass the extraction prompt, so a TYPED vague goal would
+    /// otherwise never get broken down. This is the typed-path equivalent of
+    /// the extraction prompt's breakdown rule: 105B decides whether the task
+    /// is a vague goal, and if so returns 1–5 concrete steps — as many as it
+    /// truly needs, never padded. Empty array = concrete task, no breakdown.
+    static func breakdownTypedVague(title: String) async -> [String] {
+        let system = """
+        You decide whether a task is a VAGUE goal that needs breaking down before it can be done.
+        Respond with ONLY JSON: {"steps":["...","..."]}
+        - If the task is a single concrete action ("summarize report.pdf",
+          "call the bank", "clean the desk") → {"steps":[]}.
+        - If the task is a vague goal or plan ("plan the hackathon demo",
+          "get fit", "figure out internship applications") → break it into
+          concrete, small, doable steps, each starting with a verb.
+        - As many steps as the goal truly needs — 1 to 5, never padded to
+          five. Order them first things first.
+        - NEVER invent project facts; keep names as given. No numbering
+          inside the text.
+        """
+        guard let raw = try? await SarvamClient.shared.chat(
+            messages: [
+                ChatMessage(role: "system", content: system),
+                ChatMessage(role: "user", content: title)
+            ],
+            temperature: 0.3,
+            jsonMode: true,
+            maxTokens: 600
+        ), let data = stripFences(raw).data(using: .utf8),
+           let p = try? JSONDecoder().decode(StepsPayload.self, from: data) else {
+            return []
+        }
+        return (p.steps ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .prefix(5)
+            .map { $0 }
     }
 
     private struct Payload: Decodable {
@@ -274,6 +540,10 @@ enum TaskParser {
         }
 
         enum Keys: String, CodingKey { case title, executable }
+    }
+
+    private struct StepsPayload: Decodable {
+        let steps: [String]?
     }
 
     private struct ClassPayload: Decodable {
