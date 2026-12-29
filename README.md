@@ -4,7 +4,7 @@ A Mac menu-bar agent for procrastinators — **Sarvam Year-End Hackathon, Resolu
 
 > One line: *A lightweight Mac menu-bar agent that arranges your daily tasks, breaks big vague goals into small steps, and does the work for you — summarizes documents, commits & pushes your code, drafts your emails — always asking before it acts.*
 
-**Landing page:** [aniket-d-d.github.io/do-it-bro](https://aniket-d-d.github.io/do-it-bro/) · **Latest download:** [releases/latest](https://github.com/Aniket-d-d/do-it-bro/releases/latest)
+**Landing page:** [mrblack.space/do-it-bro](https://mrblack.space/do-it-bro/) · **Latest download:** [releases/latest](https://github.com/Aniket-d-d/do-it-bro/releases/latest)
 
 **In this repo:** a clean dark menu-bar popover with day-based task planning, voice intake in **English + 10 Indian languages**, **AI breakdown of big goals into subtasks** (dictated *and* typed), and an approval-first ✦ agent with **three executors**: it **reads your documents** (PDFs — even scans & handwriting — TXT, MD, CSV, RTF, EML; one or many at once), **commits & pushes your code** (always on a `bro-bot` branch, never main), and **drafts your emails** (you press send). A guided tour walks new users through everything; results are saved to folders you own, and summaries & email drafts can be **read aloud** in any of the 11 languages.
 
