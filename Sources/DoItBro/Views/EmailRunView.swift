@@ -63,7 +63,11 @@ struct EmailRunView: View {
         }
         .onDisappear { speaker.stop() }
         .onReceive(speaker.$isPlaying) { playing in
-            if !playing, speechState == .playing { speechState = .idle }
+            if playing {
+                speechState = .playing
+            } else if speechState == .playing {
+                speechState = .idle
+            }
         }
     }
 
@@ -559,16 +563,12 @@ struct EmailRunView: View {
             errorText = nil
             let text = speakableDraft
             let lang = speechLanguageCode
-            Task {
-                do {
-                    let chunks = try await SarvamClient.shared.speak(text: text, languageCode: lang)
-                    speechState = .playing
-                    speaker.playOrStop(chunks)
-                } catch {
-                    speechState = .idle
-                    errorText = error.localizedDescription
-                }
+            speaker.onError = { message in
+                errorText = message
+                speechState = .idle
             }
+            // pipelined: audio starts as soon as chunk 1 lands
+            speaker.playOrStop(SarvamClient.shared.speakStream(text: text, languageCode: lang))
         case .loading:
             break
         case .playing:

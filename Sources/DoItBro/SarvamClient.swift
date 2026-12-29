@@ -367,49 +367,93 @@ final class SarvamClient {
     private static let ttsMaxChars = 2_200
 
     /// Synthesizes speech for `text` (Markdown summaries and email drafts
-    /// are both fine — markdown noise is stripped first) and returns the
-    /// audio as a list of WAV chunks, played in order by SpeechPlayer.
-    func speak(text: String, languageCode: String) async throws -> [Data] {
+    /// are both fine — markdown noise is stripped first) as a pipelined
+    /// chunk stream: chunk 1 is requested first and yielded the moment it
+    /// lands (playback starts after ONE request, not after all of them),
+    /// while the remaining chunks are synthesized in parallel behind it
+    /// and yielded in text order. A failed later chunk is skipped — the
+    /// read continues with what exists; a failed first chunk ends the
+    /// stream with the error.
+    func speakStream(text: String, languageCode: String) -> AsyncThrowingStream<Data, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let chunks = Self.speechChunks(from: text, maxChars: Self.ttsMaxChars)
+                    guard !chunks.isEmpty else {
+                        throw SarvamError(message: "Nothing to read out loud.")
+                    }
+                    let session = self.session
+                    let base = self.baseURL
+                    let language = languageCode
+                    let first = try await Self.ttsRequest(session: session, baseURL: base,
+                                                          text: chunks[0], languageCode: language)
+                    for d in first where !d.isEmpty { continuation.yield(d) }
+                    guard chunks.count > 1 else {
+                        continuation.finish()
+                        return
+                    }
+                    // Remaining chunks in parallel, yielded in text order.
+                    var rest: [(Int, [Data])] = []
+                    rest.reserveCapacity(chunks.count - 1)
+                    await withTaskGroup(of: (Int, [Data]).self) { group in
+                        for index in chunks.indices.dropFirst() {
+                            let chunk = chunks[index]
+                            group.addTask {
+                                let datas = (try? await Self.ttsRequest(session: session, baseURL: base,
+                                                                        text: chunk, languageCode: language)) ?? []
+                                return (index, datas)
+                            }
+                        }
+                        for await pair in group { rest.append(pair) }
+                    }
+                    for (_, datas) in rest.sorted(by: { $0.0 < $1.0 }) {
+                        for d in datas where !d.isEmpty { continuation.yield(d) }
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()          // stopped on purpose — not an error
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// One POST /text-to-speech for a single (≤ ttsMaxChars) chunk;
+    /// returns the decoded WAV audio data.
+    private static func ttsRequest(session: URLSession, baseURL: String,
+                                   text: String, languageCode: String) async throws -> [Data] {
         guard let key = Keychain.load(), !key.isEmpty else {
             throw SarvamError(message: "No Sarvam API key set. Open Settings (⚙️) and paste your key.")
         }
-        let chunks = Self.speechChunks(from: text, maxChars: Self.ttsMaxChars)
-        guard !chunks.isEmpty else {
-            throw SarvamError(message: "Nothing to read out loud.")
-        }
-        var audios: [Data] = []
-        for chunk in chunks {
-            var request = URLRequest(url: URL(string: "\(baseURL)/text-to-speech")!)
-            request.httpMethod = "POST"
-            request.timeoutInterval = 90
-            request.setValue(key, forHTTPHeaderField: "api-subscription-key")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let body: [String: Any] = [
-                "text": chunk,
-                "language_code": languageCode,
-                "speaker": Self.ttsSpeaker,
-                "model": Self.ttsModel,
-                "enable_preprocessing": true // numbers & dates spoken properly
-            ]
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        var request = URLRequest(url: URL(string: "\(baseURL)/text-to-speech")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue(key, forHTTPHeaderField: "api-subscription-key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: [String: Any] = [
+            "text": text,
+            "language_code": languageCode,
+            "speaker": Self.ttsSpeaker,
+            "model": Self.ttsModel,
+            "enable_preprocessing": true // numbers & dates spoken properly
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw SarvamError(message: "Unexpected network response.")
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                throw SarvamError(message: Self.friendlyError(status: http.statusCode, data: data, context: "Text to speech"))
-            }
-            struct TTSResponse: Decodable { let audios: [String]? }
-            let decoded = try JSONDecoder().decode(TTSResponse.self, from: data)
-            for b64 in decoded.audios ?? [] {
-                if let d = Data(base64Encoded: b64), !d.isEmpty { audios.append(d) }
-            }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw SarvamError(message: "Unexpected network response.")
         }
-        guard !audios.isEmpty else {
-            throw SarvamError(message: "Bro couldn't generate the audio. Try again.")
+        guard (200..<300).contains(http.statusCode) else {
+            throw SarvamError(message: Self.friendlyError(status: http.statusCode, data: data, context: "Text to speech"))
         }
-        return audios
+        struct TTSResponse: Decodable { let audios: [String]? }
+        let decoded = try JSONDecoder().decode(TTSResponse.self, from: data)
+        return (decoded.audios ?? []).compactMap { b64 -> Data? in
+            guard let d = Data(base64Encoded: b64), !d.isEmpty else { return nil }
+            return d
+        }
     }
 
     /// Markdown → speakable plain text. Bulbul must never read "##" or
